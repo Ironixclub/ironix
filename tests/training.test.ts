@@ -3,7 +3,16 @@ import assert from "node:assert/strict"
 import { add, starter, empty, type Workout, type Data } from "../lib/model"
 import { catalog, exercise, groups } from "../lib/catalog"
 import { generate, streak, target } from "../lib/program"
-import { createWorkout, movement, recommend, records, total, valid } from "../lib/training"
+import {
+  correctSet,
+  totals,
+  createWorkout,
+  movement,
+  recommend,
+  records,
+  total,
+  valid,
+} from "../lib/training"
 const today = "2026-12-16"
 const athlete = { ...starter(today), age: 25 }
 function fixture(): Data {
@@ -90,4 +99,23 @@ test("completed volume and PR depend on actual sets and earlier results", () => 
   assert.equal(total(w).volume, 1200)
   assert.equal(records(w, [w, prev]).length, 0)
   for (const kg of ["", "-3", "NaN", "1e2", "9999"]) assert.ok(!valid({ ...w.items[0].sets[0], kg }))
+})
+
+test("editing history recalculates volume and prevents a stale approval from raising weight", () => {
+  const w = logged()
+  const data = fixture()
+  data.approvals.push({ exercise: "bench", workout: w.id, kg: 51 })
+  data.history = [w]
+  assert.equal(movement(data, "bench", target(athlete, true)).sets[0].kg, "50")
+  const corrected = correctSet(w, "bench", 0, "40,5", "8")
+  assert.equal(corrected.id, w.id)
+  assert.equal(corrected.planned, w.planned)
+  assert.equal(corrected.items[0].stable, false)
+  assert.equal(corrected.items[0].sets[0].rir, "")
+  assert.equal(total(w).volume, 1800)
+  assert.equal(totals([corrected]).volume, 1524)
+  assert.throws(() => correctSet(w, "bench", 1, "-1", "12"))
+  data.history = [corrected]
+  assert.equal(movement(data, "bench", target(athlete)).sets[0].kg, "40,5")
+  assert.equal(recommend({ ...w.items[0], target: target(athlete, true) }, athlete).kg, undefined)
 })

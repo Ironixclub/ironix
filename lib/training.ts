@@ -22,7 +22,21 @@ export function movement(data: Data, id: string, target: Target): Movement {
   const w = last(data.history, id),
     prev = w?.items.find((m) => m.id === id),
     sets = prev?.sets.filter((s) => s.done) ?? []
-  const accept = data.approvals.find((a) => a.exercise === id && a.workout === w?.id)
+  const base =
+    prev && data.settings && target.rir <= prev.target.rir && !data.settings.blocked?.includes(id)
+      ? recommend(prev, data.settings.profile).kg
+      : undefined
+  const accept =
+    base !== undefined
+      ? data.approvals.find(
+          (a) =>
+            a.exercise === id &&
+            a.workout === w?.id &&
+            a.kg > base &&
+            a.kg <= base * 1.05 &&
+            a.kg <= 1500,
+        )
+      : undefined
   const kg = prev?.pain ? undefined : (accept?.kg ?? (bodyweight(id) && !sets.length ? 0 : undefined))
   return {
     id,
@@ -97,6 +111,7 @@ export function recommend(m: Movement, p: Profile) {
       reason:
         "Отмечена боль. Прекратите упражнение и обратитесь к специалисту. Прогрессия заблокирована.",
     }
+  if (m.target.rir >= 3) return { reason: "Щадящая тренировка. Сохраните запас сил без прибавки веса." }
   if (!sets.length) return { reason: "Нет завершённых подходов." }
   if (
     sets.some(
@@ -125,4 +140,46 @@ export function recommend(m: Movement, p: Profile) {
       "Все подходы на верхней границе, техника и запас подтверждены. Можно добавить минимальный доступный шаг до 5%.",
     kg,
   }
+}
+
+// Historical corrections preserve the workout ID, plan attribution, timing and pain flags.
+// A changed set invalidates the technique confirmation for this movement.
+export function correctSet(
+  workout: Workout,
+  id: string,
+  index: number,
+  kg: string,
+  reps: string,
+): Workout {
+  const m = workout.items.find((x) => x.id === id)
+  const original = m?.sets[index]
+  if (!original?.done || !valid({ ...original, kg, reps })) throw new Error("Invalid completed set")
+  if (original.kg === kg && original.reps === reps) return workout
+  return {
+    ...workout,
+    items: workout.items.map((x) =>
+      x === m
+        ? {
+            ...x,
+            stable: false,
+            sets: x.sets.map((s, i) => (i === index ? { ...s, kg, reps, rir: "", effort: "" } : s)),
+          }
+        : x,
+    ),
+  }
+}
+
+export function totals(history: Workout[]) {
+  return history.reduce(
+    (a, w) => {
+      const t = total(w)
+      return {
+        ms: a.ms + t.ms,
+        sets: a.sets + t.sets,
+        volume: a.volume + t.volume,
+        reps: a.reps + t.reps,
+      }
+    },
+    { ms: 0, sets: 0, volume: 0, reps: 0 },
+  )
 }

@@ -353,6 +353,9 @@ function Session({ user: { id, email }, account }: { user: Identity; account: bo
             <Report
               {...props}
               w={w}
+              correct={(updated) =>
+                patch({ history: data.history.map((x) => (x.id === updated.id ? updated : x)) })
+              }
               approve={(a) =>
                 patch({ approvals: [a, ...data.approvals.filter((x) => x.exercise !== a.exercise)] })
               }

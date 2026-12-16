@@ -30,7 +30,7 @@ import {
 } from "@/lib/model"
 import { isPaused, streak } from "@/lib/program"
 import { exercise, muscles, type Muscle } from "@/lib/catalog"
-import { total, achievements as milestones, last } from "@/lib/training"
+import { totals, total, achievements as milestones, last } from "@/lib/training"
 import { Body } from "./Body"
 import { Details, ExRow, Modal } from "./Shared"
 export type Screen =
@@ -55,12 +55,7 @@ function groupNames(groups: Muscle[]) {
 }
 function Week({ data, today, go }: Pick<HomeProps, "data" | "today" | "go">) {
   const workouts = data.history.filter((w) => w.date >= monday(today) && w.date <= today)
-  const sum = workouts
-    .map(total)
-    .reduce(
-      (acc, t) => ({ ms: acc.ms + t.ms, sets: acc.sets + t.sets, volume: acc.volume + t.volume }),
-      { ms: 0, sets: 0, volume: 0 },
-    )
+  const sum = totals(workouts)
   const goal = data.settings!.profile.days.length,
     n = workouts.length,
     chain = streak(data, today)
