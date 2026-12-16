@@ -107,6 +107,18 @@ export function ExRow({
 function scrollToTitle(node: HTMLDivElement | null) {
   node?.closest("dialog")?.scrollTo(0, 0)
 }
+export function alternatives(data: Data, current: string, exclude: string[]) {
+  const p = data.settings?.profile,
+    e = exercise(current)
+  return catalog.filter(
+    (a) =>
+      !data.settings?.blocked?.includes(a.id) &&
+      a.id !== current &&
+      !exclude.includes(a.id) &&
+      a.main === e.main &&
+      (!p || allowed(a, p)),
+  )
+}
 export function Details({
   id,
   close,
@@ -125,15 +137,7 @@ export function Details({
   const [current, set] = useState(id),
     e = exercise(current),
     w = last(data.history, current)
-  const p = data.settings?.profile
-  const alt = catalog.filter(
-    (a) =>
-      !data.settings?.blocked?.includes(a.id) &&
-      a.id !== current &&
-      !exclude.includes(a.id) &&
-      a.main === e.main &&
-      (!p || allowed(a, p)),
-  )
+  const alt = alternatives(data, current, exclude)
   return (
     <Modal title="Об упражнении" close={close}>
       <div key={current} className="stack" ref={scrollToTitle}>
@@ -229,6 +233,7 @@ export function Library({
   const result = catalog.filter(
     (e) =>
       (!(choose || mine) || !data.settings?.blocked?.includes(e.id)) &&
+      (!choose || ![e.main, ...e.secondary].some((g) => data.settings?.profile.avoid.includes(g))) &&
       (equipment === "" || e.equipment.includes(Number(equipment))) &&
       (!filter || e.main === filter) &&
       (!mine || !data.settings || allowed(e, data.settings.profile)) &&

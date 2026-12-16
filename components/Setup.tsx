@@ -2,7 +2,7 @@ import { useState } from "react"
 import { ArrowLeft, Check, ChevronRight } from "lucide-react"
 import { gear, goals, groups, levels, muscles, type Muscle } from "@/lib/catalog"
 import { profileSchema, weekDays, type Profile, starter } from "@/lib/model"
-import { generate } from "@/lib/program"
+import { calibration, generate } from "@/lib/program"
 import { type Data, dateLabel, countExercises } from "@/lib/model"
 import { Gear } from "./Shared"
 import { Body } from "./Body"
@@ -32,13 +32,16 @@ export function Setup({
   const [step, set] = useState(0),
     [p, change] = useState<Profile>(profile?.name ? profile : { ...starter(today), level: 0 }),
     [error, show] = useState("")
+  const first = !profile?.name || data.settings?.needsCalibration
   const preview =
     step === 6 && p.days.length
-      ? generate(
-          { ...p, start: today, focus: p.focus.filter((g) => !p.avoid.includes(g)) },
-          today,
-          data,
-        ).find((d) => d.ids.length)
+      ? first
+        ? calibration(p, today, data)
+        : generate(
+            { ...p, start: today, focus: p.focus.filter((g) => !p.avoid.includes(g)) },
+            today,
+            data,
+          ).find((d) => d.ids.length)
       : undefined
   function edit(part: Partial<Profile>) {
     change({ ...p, ...part })
@@ -51,8 +54,8 @@ export function Setup({
     )
       return show("Укажите имя, возраст от 10 до 100 лет, рост 80–250 см и вес 20–400 кг.")
     if (step === 3 && !p.days.length) return show("Выберите хотя бы один день.")
-    if (step === 4 && p.goal === 4 && !p.focus.length) return show("Выберите приоритетную группу.")
-    if (step === 5 && !p.gear.length) return show("Выберите доступное оборудование.")
+    if (step === 5 && !p.gear.length)
+      return show("Выберите хотя бы один вариант из каталога. Можно выбрать «Свой вес».")
     if (step < 6) {
       set(step + 1)
       window.scrollTo(0, 0)
@@ -64,8 +67,6 @@ export function Setup({
       start: today,
     })
     if (!result.success) return show("Проверьте введённые данные.")
-    if (result.data.goal === 4 && !result.data.focus.length)
-      return show("Приоритетные мышцы исключены из плана. Вернитесь к выбору приоритетов.")
     if (!generate(result.data, today, data).some((d) => d.ids.length))
       return show("Нет доступных упражнений. Вернитесь к выбору оборудования.")
     save(result.data)
@@ -166,7 +167,28 @@ export function Setup({
             </>
           )}
           {step === 1 && options(levels, "level")}
-          {step === 2 && options(goals, "goal")}
+          {step === 2 && (
+            <>
+              {options(goals, "goal")}
+              <label>
+                Тип тренировки
+                <select
+                  aria-label="Тип тренировки"
+                  className="w-full mt-2"
+                  value={p.style ?? "auto"}
+                  onChange={(ev) => edit({ style: ev.target.value as Profile["style"] })}
+                >
+                  <option value="auto">По расписанию и цели</option>
+                  <option value="full">Всё тело</option>
+                  <option value="split">Чередовать верх и низ тела</option>
+                </select>
+              </label>
+              <small>
+                При одном занятии в неделю план охватывает всё тело. Доступные упражнения зависят от
+                инвентаря и ограничений.
+              </small>
+            </>
+          )}
           {step === 3 && (
             <>
               <h3>Тренировок в неделю · {p.days.length}</h3>
@@ -198,7 +220,14 @@ export function Setup({
           )}
           {step === 4 && (
             <>
-              <p>Нажмите на область тела или название группы.</p>
+              <p>Можно оставить равномерную нагрузку или выбрать приоритеты на карте.</p>
+              <button
+                className={"option " + (!p.focus.length ? "on" : "")}
+                aria-pressed={!p.focus.length}
+                onClick={() => edit({ focus: [] })}
+              >
+                Равномерно{!p.focus.length && <Check />}
+              </button>
               {body("focus")}
             </>
           )}
@@ -217,6 +246,18 @@ export function Setup({
               </div>
               <small aria-live="polite">
                 Выбрано {p.gear.length} из {gear.length}
+              </small>
+              <label>
+                Другое оборудование
+                <input
+                  maxLength={160}
+                  value={p.otherGear ?? ""}
+                  placeholder="Чего нет в каталоге?"
+                  onChange={(ev) => edit({ otherGear: ev.target.value })}
+                />
+              </label>
+              <small>
+                Сохраним название в профиле. В план попадут только отмеченные варианты из каталога.
               </small>
               <div className="geargrid">
                 {gear.map((label, i) => (
@@ -238,9 +279,25 @@ export function Setup({
           {step === 6 && (
             <>
               <p>
-                При травме или противопоказаниях согласуйте нагрузку со специалистом. Отметьте области,
-                которые нужно исключить из плана.
+                При боли остановитесь. При травме или противопоказаниях согласуйте нагрузку со
+                специалистом.
               </p>
+              <div className="row">
+                <h3>Суставы</h3>
+                <button
+                  className={"chip " + (p.elbow ? "on" : "")}
+                  aria-pressed={!!p.elbow}
+                  aria-describedby="elbow-note"
+                  onClick={() => edit({ elbow: !p.elbow })}
+                >
+                  {p.elbow && <Check />}Локоть
+                </button>
+              </div>
+              <small id="elbow-note">
+                Отметка о локте сохраняется в профиле. Она не исключает упражнения из плана и не меняет
+                нагрузку.
+              </small>
+              <h3>Какие мышцы исключить из плана?</h3>
               {body("avoid")}
               <label>
                 Заметка об ограничениях (необязательно)
@@ -259,7 +316,11 @@ export function Setup({
         </div>
         {preview && (
           <div className="hint">
-            <small>Первая тренировка · {dateLabel(preview.date, true)}</small>
+            <small>
+              {first
+                ? "Знакомство с нагрузкой"
+                : "Первая тренировка · " + dateLabel(preview.date, true)}
+            </small>
             <h3 className="mt-2">
               {preview.title} · {countExercises(preview.ids.length)} · {preview.minutes} мин
             </h3>
@@ -267,7 +328,7 @@ export function Setup({
         )}
         {error && <p role="alert">{error}</p>}
         <button className="primary wizardNext" onClick={next}>
-          {step < 6 ? "Далее" : "Создать программу"}
+          {step < 6 ? "Далее" : first ? "Перейти к калибровке" : "Сохранить план"}
           <ChevronRight />
         </button>
       </section>

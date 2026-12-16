@@ -22,12 +22,15 @@ export const workoutSchema = z.object({
   title: z.string(),
   date: day,
   planned: day.optional(),
+  calibration: z.boolean().optional(),
+  autoRest: z.boolean().optional(),
   started: nonnegative,
   end: nonnegative.optional(),
   restEnd: nonnegative,
   current: z.number().int().nonnegative().optional(),
   items: z.array(
     z.object({
+      perDumbbell: z.boolean().optional(),
       id: exerciseId,
       pain: z.boolean(),
       stable: z.boolean(),
@@ -50,6 +53,7 @@ const settings = z.object({
     height: nonnegative,
     weight: nonnegative,
   }),
+  needsCalibration: z.boolean().optional(),
   archive: z.array(day),
   blocked: z.array(exerciseId).optional(),
   pauses: z.array(z.object({ from: day, to: day.optional() })),

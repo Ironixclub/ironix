@@ -153,6 +153,10 @@ function Session({ user: { id, email }, account }: { user: Identity; account: bo
   const profile = data.settings?.profile
   const plans = useMemo(() => generate(profile ?? starter(today), today, data), [data, profile, today])
   function start(plan?: Plan) {
+    if (!draft && data.settings?.needsCalibration && !plan?.calibration) {
+      go("home")
+      return
+    }
     if (!draft) change({ draft: createWorkout(data, today, plan) })
     go("active")
   }
@@ -171,7 +175,18 @@ function Session({ user: { id, email }, account }: { user: Identity; account: bo
     }
     change({
       draft: undefined,
-      data: { ...data, history: [w, ...data.history.filter((x) => x.id !== w.id)] },
+      data: {
+        ...data,
+        settings:
+          w.calibration && data.settings
+            ? {
+                ...data.settings,
+                needsCalibration: false,
+                profile: { ...data.settings.profile, start: add(today, 1) },
+              }
+            : data.settings,
+        history: [w, ...data.history.filter((x) => x.id !== w.id)],
+      },
     })
     report(w)
   }
@@ -190,7 +205,13 @@ function Session({ user: { id, email }, account }: { user: Identity; account: bo
     const s = data.settings,
       archive = s ? [...s.archive, ...scheduled(s.profile, s.profile.start, add(today, -1))] : []
     patch({
-      settings: { profile: p, blocked: s?.blocked, archive, pauses: s?.pauses ?? [] },
+      settings: {
+        profile: p,
+        needsCalibration: !profile?.name || s?.needsCalibration,
+        blocked: s?.blocked,
+        archive,
+        pauses: s?.pauses ?? [],
+      },
       measurements:
         !profile?.name || p.weight !== profile.weight
           ? measure({
@@ -264,7 +285,7 @@ function Session({ user: { id, email }, account }: { user: Identity; account: bo
               ))}
             </nav>
           )}
-          {profile && view === "home" && (
+          {profile && !data.settings?.needsCalibration && !!profile.name && view === "home" && (
             <button
               className="chain"
               onClick={() => go("profile")}
@@ -292,7 +313,7 @@ function Session({ user: { id, email }, account }: { user: Identity; account: bo
           </p>
         )}
         {offline && view !== "loading" && <small className="mb-4">{status}</small>}
-        {draft && view !== "active" && view !== "home" && (
+        {draft && view !== "active" && view !== "home" && view !== "setup" && view !== "plan" && (
           <button className="secondary w-full mb-5" onClick={() => go("active")}>
             Продолжить · {draft.title}
           </button>
@@ -309,7 +330,8 @@ function Session({ user: { id, email }, account }: { user: Identity; account: bo
             </p>
           )}
           {view === "home" && <Home key={today} {...props} />}
-          {view === "plan" && <Plans {...props} />}
+          {view === "plan" &&
+            (data.settings?.needsCalibration ? <Home {...props} /> : <Plans {...props} />)}
           {view === "library" && (
             <div className="stack">
               <h1>Упражнения</h1>
@@ -361,6 +383,7 @@ function Session({ user: { id, email }, account }: { user: Identity; account: bo
             <Report
               {...props}
               w={w}
+              openPlan={() => go("plan")}
               correct={(updated) =>
                 patch({ history: data.history.map((x) => (x.id === updated.id ? updated : x)) })
               }

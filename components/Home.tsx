@@ -28,7 +28,7 @@ import {
   type Data,
   type Workout,
 } from "@/lib/model"
-import { isPaused, streak } from "@/lib/program"
+import { calibration, isPaused, streak } from "@/lib/program"
 import { exercise, muscles, type Muscle } from "@/lib/catalog"
 import { totals, total, achievements as milestones, last } from "@/lib/training"
 import { Body } from "./Body"
@@ -122,6 +122,128 @@ function Week({ data, today, go }: Pick<HomeProps, "data" | "today" | "go">) {
   )
 }
 export function Home(props: HomeProps) {
+  if ((!props.data.settings!.profile.name && !props.draft) || props.data.settings?.needsCalibration)
+    return <FirstSession {...props} />
+  return <Dashboard {...props} />
+}
+
+function FirstSession({ data, today, plans, draft, start, go }: HomeProps) {
+  const p = data.settings!.profile
+  const ready = !!p.name
+  const session = calibration(p, today, data)
+  const demo = plans.find((d) => d.ids.length && d.date >= today) ?? plans.find((d) => d.ids.length)
+  const paused = isPaused(data.settings, today)
+  const continuing = !!draft?.calibration
+  const canStart = !!draft || (!paused && session.ids.length > 0)
+  const [detail, show] = useState("")
+  const ids = continuing ? draft.items.map((m) => m.id) : session.ids
+  return (
+    <div className="firstSession">
+      <div className="welcome">
+        <div>
+          <div className="date">{dateLabel(today, true)}</div>
+          <h1>{ready ? "Привет, " + p.name + "!" : "Мой план"}</h1>
+        </div>
+      </div>
+      <div className="introLayout">
+        <article className="introCard panel">
+          <div className="kicker">
+            {ready ? "02 / 03" : "01 / 03"} <span /> {ready ? "Стартовые веса" : "Первый шаг"}
+          </div>
+          <h2>{ready ? "Калибровочная тренировка" : "План под ваш ритм"}</h2>
+          <p>
+            {!ready
+              ? "Выберите цель, дни занятий и оборудование. Остальное подберём по вашим ответам."
+              : draft && !continuing
+                ? "У вас есть другое занятие. Завершите его или отмените черновик, чтобы перейти к калибровке."
+                : !canStart
+                  ? paused
+                    ? "План на паузе. Возобновите его в профиле."
+                    : "Нет подходящих упражнений. Проверьте оборудование и ограничения."
+                  : "Запишите комфортный вес и повторения. Проверять максимум не нужно. При боли остановитесь."}
+          </p>
+          {ready && canStart && (!draft || continuing) && (
+            <div className="facts">
+              <span>
+                <Dumbbell />
+                {countExercises(ids.length)}
+              </span>
+              <i />
+              <span>
+                <Clock3 />
+                {continuing ? total(draft).sets + " подх. готово" : "≈ " + session.minutes + " мин"}
+              </span>
+            </div>
+          )}
+          <button
+            className="primary"
+            onClick={() =>
+              !ready
+                ? go("setup")
+                : draft
+                  ? go("active")
+                  : canStart
+                    ? start(session)
+                    : go(paused ? "profile" : "setup")
+            }
+          >
+            {ready && canStart ? <Play fill="currentColor" /> : <Settings2 />}
+            {!ready
+              ? "Настроить план"
+              : draft
+                ? continuing
+                  ? "Продолжить"
+                  : "Продолжить · " + draft.title
+                : canStart
+                  ? "Начать калибровку"
+                  : paused
+                    ? "Открыть профиль"
+                    : "Изменить настройки"}
+          </button>
+        </article>
+        <section className="introList">
+          {ready ? (
+            <>
+              <div className="between">
+                <h2>Упражнения</h2>
+                <button className="link" onClick={() => go("setup")}>
+                  Изменить план
+                </button>
+              </div>
+              {ids.map((id) => (
+                <ExRow id={id} key={id} click={() => show(id)} />
+              ))}
+              <small>После калибровки откроется личный план на четыре недели.</small>
+            </>
+          ) : (
+            <>
+              <h2>Как это работает</h2>
+              {["Настройка плана", "Калибровочная тренировка", "Личный план на 4 недели"].map(
+                (v, i) => (
+                  <div className="introStep" key={v}>
+                    <span>0{i + 1}</span>
+                    {v}
+                  </div>
+                ),
+              )}
+              {demo && !paused && (
+                <button
+                  className="link mt-3"
+                  onClick={() => start({ ...demo, title: "Демо · " + demo.title })}
+                >
+                  Демо · {demo.title}
+                  <ChevronRight />
+                </button>
+              )}
+            </>
+          )}
+        </section>
+      </div>
+      {detail && <Details id={detail} data={data} close={() => show("")} />}
+    </div>
+  )
+}
+function Dashboard(props: HomeProps) {
   const { today, plans, data, draft, go, start, report } = props
   const [selected, select] = useState(today),
     [popup, open] = useState(""),
@@ -477,9 +599,7 @@ export function Plans(props: HomeProps) {
         </button>
       </div>
       {!data.settings?.profile.name && (
-        <p>
-          Стартовый план для зала. Настройте профиль, чтобы учесть ваш опыт, расписание и ограничения.
-        </p>
+        <p>Демо для зала. Настройте профиль, чтобы учесть ваш опыт, расписание и ограничения.</p>
       )}
       <div className="planGrid">
         {[0, 1, 2, 3].map((i) => (

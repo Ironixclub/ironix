@@ -329,22 +329,6 @@ nav .chosen {
   padding: 27px 34px 32px;
   border-color: #ffffff26;
 }
-.hero::before,
-.hero::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-}
-.hero::before {
-  background: url(/workout.webp) right 31% / 82% auto no-repeat;
-  filter: grayscale(0.82) sepia(0.12) contrast(1.06);
-}
-.hero::after {
-  background:
-    linear-gradient(90deg, #181818 0%, #181818f7 15%, #181818d1 30%, #16161633 66%, transparent 85%),
-    linear-gradient(0deg, #0505046e, transparent 54%);
-}
 .hero .between {
   margin-right: -11px;
   margin-top: -6px;
@@ -829,29 +813,20 @@ progress::-webkit-progress-value {
 .setrow {
   display: grid;
   align-items: center;
-  grid-template-columns: 30px 1fr 1fr 56px 34px;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
   text-align: center;
   gap: 10px;
 }
-.setrow:first-child {
-  font-size: 13px;
-  color: var(--muted);
-}
+
 .set {
   padding-block: 8px;
 }
-.setrow input:not([type="checkbox"]),
-.mark {
+.setrow input:not([type="checkbox"]) {
   font-size: 21px;
   text-align: center;
   font-weight: 600;
   height: 52px;
   padding: 0;
-}
-.mark {
-  background: #333335;
-  color: #aeadab;
-  border-radius: 14px;
 }
 .delete {
   height: 44px;
@@ -861,10 +836,6 @@ progress::-webkit-progress-value {
   background: #d2b6940f;
   border-color: #ddcdb724;
   color: #dacdbf;
-}
-.checked .mark {
-  background: var(--ti);
-  color: #161616;
 }
 .rating {
   margin-top: 10px;
@@ -934,12 +905,15 @@ progress::-webkit-progress-value {
 .queue {
   display: none;
 }
-.pending .mark {
-  background: #393630;
-  color: #eee2cd;
-  border: 1px solid #d2c1af52;
+.set.pending {
+  padding-inline: 10px;
+  margin-inline: -10px;
+  border-radius: 18px;
+  background: #cbbaa411;
+  box-shadow: inset 0 0 0 1px #d8c7ad52;
+  scroll-margin-block: 10px;
 }
-.pending input:not([type="checkbox"]) {
+.set.pending input:not([type="checkbox"]) {
   border-color: #d8c7ad70;
 }
 .pending b {
@@ -1108,14 +1082,6 @@ progress::-webkit-progress-value {
   .week {
     padding: 21px;
   }
-  .hero::before {
-    background-size: auto 104%;
-  }
-  .hero::after {
-    background:
-      linear-gradient(90deg, #141414fa, #151515c4 35%, #08080812 95%),
-      linear-gradient(0deg, #0006, transparent);
-  }
   .calendar {
     gap: 7px;
   }
@@ -1148,10 +1114,6 @@ progress::-webkit-progress-value {
   }
   .dashboard {
     grid-template-columns: minmax(0, 1.4fr) minmax(300px, 1fr);
-  }
-  .hero::before {
-    background-size: auto 100%;
-    background-position: calc(100% + 43px) center;
   }
   .heroTitle h2 {
     font-size: 39px;
@@ -1272,10 +1234,6 @@ progress::-webkit-progress-value {
   .hero {
     min-height: 305px;
   }
-  .hero::before {
-    background-size: auto 105%;
-    background-position: right 24%;
-  }
   .heroTitle h2 {
     font-size: 41px;
   }
@@ -1345,15 +1303,6 @@ progress::-webkit-progress-value {
     min-height: 290px;
     padding: 20px;
   }
-  .hero::before {
-    background-size: auto 100%;
-    background-position: calc(100% + 72px) center;
-  }
-  .hero::after {
-    background:
-      linear-gradient(90deg, #161616f7, #15151587 44%, transparent 90%),
-      linear-gradient(0deg, #090909cf, transparent 85%);
-  }
   .hero .between {
     margin-right: -6px;
   }
@@ -1404,10 +1353,9 @@ progress::-webkit-progress-value {
   }
   .setrow {
     gap: 6px;
-    grid-template-columns: 19px 1fr 1fr 48px 26px;
+    grid-template-columns: minmax(0, 1.23fr) minmax(0, 1fr);
   }
-  .setrow input:not([type="checkbox"]),
-  .mark {
+  .setrow input:not([type="checkbox"]) {
     height: 48px;
   }
   .chip {
@@ -1497,11 +1445,8 @@ progress::-webkit-progress-value {
   .exercises .badge {
     display: none;
   }
-  .hero::before {
-    background-position: calc(100% + 87px) center;
-  }
   .setrow {
-    grid-template-columns: 14px 1fr 1fr 44px 20px;
+    grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr);
     gap: 5px;
   }
   .rest .chip {
@@ -1660,7 +1605,7 @@ body {
 :where(small, p, .item, .account) {
   overflow-wrap: anywhere;
 }
-:where(.circle, .chip, .option, .secondary, .mark):focus-visible,
+:where(.circle, .chip, .option, .secondary):focus-visible,
 summary:focus-visible {
   outline: 2px solid var(--ti);
   outline-offset: 3px;
@@ -1822,10 +1767,6 @@ button:active:not(:disabled) {
   .calendar {
     gap: clamp(5px, 0.7vw, 14px);
   }
-  .hero::before {
-    background-size: auto 115%;
-    background-position: right 30%;
-  }
   .heroTitle p {
     max-width: 83%;
   }
@@ -1873,9 +1814,6 @@ button:active:not(:disabled) {
 @media (min-width: 1101px) and (max-width: 1250px) {
   .hero {
     padding: 24px;
-  }
-  .hero::before {
-    background-position: calc(100% + 55px) center;
   }
   .calendar .day {
     width: 40px;
@@ -2214,5 +2152,219 @@ button:active:not(:disabled) {
   }
   .periods button {
     padding-inline: 6px;
+  }
+}
+
+/* First session */
+.introLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr);
+  align-items: start;
+  gap: clamp(24px, 4vw, 64px);
+}
+.introCard,
+.panel.hero {
+  background:
+    radial-gradient(ellipse 64% 48px at 38% 0%, #fff5e618, transparent 100%),
+    radial-gradient(ellipse 85% 120% at 102% -8%, #b5a69142, transparent 82%),
+    linear-gradient(140deg, #272729, #141416 78%);
+  border-color: #ede4d446;
+}
+.introCard {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: clamp(26px, 3.5vw, 54px);
+  gap: 22px;
+  box-shadow: inset 0 1px 0 #ffffff13;
+}
+.introCard .kicker span {
+  width: 34px;
+  height: 1px;
+  background: #d6c7ad80;
+}
+.introCard h2 {
+  font-size: clamp(34px, 3.4vw, 54px);
+  line-height: 1.06;
+  letter-spacing: -0.05em;
+  max-width: 15ch;
+  text-wrap: balance;
+  margin-top: 20px;
+}
+.introCard p {
+  max-width: 42ch;
+  font-size: 16px;
+  color: #c8c6c2;
+}
+.introCard .primary {
+  margin-top: 10px;
+  border-radius: 30px;
+  padding-inline: 30px;
+  min-height: 54px;
+  font-size: 16px;
+}
+.introCard .facts {
+  margin: 0;
+}
+.introList {
+  padding-block: 16px;
+}
+.introList .between {
+  margin-bottom: 8px;
+}
+.introList .item:last-of-type {
+  margin-bottom: 12px;
+}
+.introStep {
+  display: flex;
+  padding: 15px 0;
+  border-bottom: 1px solid var(--edge);
+  align-items: center;
+  gap: 18px;
+}
+.introStep span {
+  font-size: 13px;
+  color: var(--ti);
+}
+.firstSession .link,
+.active .circle,
+.active .chip,
+.active .link,
+.setup .chip {
+  min-height: 44px;
+}
+.active .circle,
+.delete {
+  width: 44px;
+}
+.setrow {
+  align-items: end;
+}
+.setrow label {
+  text-align: left;
+  font-size: 13px;
+  color: #c9c6c1;
+  line-height: 1.2;
+}
+.setTitle {
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.setTitle b {
+  margin-right: auto;
+}
+.setTitle span {
+  font-size: 14px;
+  color: var(--ti);
+}
+.set + .set:not(.pending) {
+  border-top: 1px solid var(--edge);
+  margin-top: 10px;
+}
+.set + .pending {
+  margin-top: 10px;
+}
+.setTitle .link {
+  font-size: 14px;
+}
+#set-issue {
+  color: #e2dcd3;
+  padding: 3px 8px;
+}
+.exerciseHeader .row {
+  flex: 1 1 210px;
+}
+.rest {
+  flex-wrap: wrap;
+}
+.rest small {
+  width: 100%;
+  color: var(--ti);
+}
+.sessionDock .primary:disabled {
+  opacity: 1;
+  background: #353535;
+  color: #bdbab7;
+  box-shadow: none;
+}
+@media (max-width: 800px) {
+  .introLayout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+  .introCard {
+    padding: 24px 22px;
+    gap: 16px;
+  }
+  .introCard h2 {
+    font-size: clamp(28px, 8vw, 40px);
+    margin-top: 8px;
+  }
+  .introCard .primary {
+    width: 100%;
+    padding-inline: 12px;
+  }
+  .introCard p {
+    font-size: 15px;
+    line-height: 1.48;
+  }
+  .introList {
+    padding: 0 4px;
+  }
+  .firstSession .welcome {
+    margin-bottom: 20px;
+  }
+  .active .content {
+    gap: 10px;
+  }
+  .exerciseHeader .row {
+    flex-basis: 170px;
+  }
+  .exerciseHeader .pose {
+    width: 54px;
+  }
+  .exerciseHeader .row > svg {
+    display: none;
+  }
+  .active .set {
+    padding-block: 0 6px;
+  }
+  .active .timerSetting {
+    flex: auto;
+  }
+  .active .rating select {
+    min-height: 44px;
+  }
+}
+@media (max-width: 360px) {
+  .introCard {
+    padding: 20px 16px;
+  }
+  .introCard h2 {
+    font-size: 26px;
+  }
+  .setrow label {
+    font-size: 12px;
+  }
+  .sessionTop > .between:nth-child(2) small {
+    flex: none;
+  }
+}
+
+@media (max-width: 360px) {
+  .exerciseHeader .row {
+    flex-basis: 145px;
+  }
+  .exerciseHeader .text-lg {
+    font-size: 14px;
+  }
+  .exerciseHeader .pose {
+    width: 44px;
+  }
+  .exerciseHeader .swap {
+    padding-inline: 8px;
+  }
+  .setrow label {
+    line-height: 1.3;
   }
 }

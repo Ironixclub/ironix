@@ -35,11 +35,17 @@ export function scheduled(p: Profile, from: string, to: string) {
   return list
 }
 export function generate(p: Profile, today: string, data: Data): Plan[] {
-  const start = p.start > today ? today : p.start
+  const start = p.start
   const offset = Math.max(0, Math.floor((Date.parse(today) - Date.parse(start)) / 86400000 / 28)) * 28
   const first = add(start, offset)
   const available = catalog.filter((e) => allowed(e, p) && !data.settings?.blocked?.includes(e.id))
   const dates = scheduled(p, first, add(first, 27))
+  const calibrated = new Set(
+    data.history
+      .find((w) => w.calibration)
+      ?.items.filter((m) => !m.pain && m.sets.some((s) => s.done))
+      .map((m) => m.id),
+  )
   let previous: Muscle[] = []
   return dates.map((date, i) => {
     const recent = data.history
@@ -47,20 +53,34 @@ export function generate(p: Profile, today: string, data: Data): Plan[] {
       .flatMap((w) => w.items.map((m) => exercise(m.id).main))
     const consecutive = dates[i - 1] === add(date, -1)
     const tired = [...recent, ...(consecutive ? previous : [])]
-    const split = p.days.length === 1 ? 2 : p.days.length === 3 ? i % 3 : i % 2
+    const split =
+      p.days.length === 1 || p.style === "full"
+        ? 2
+        : p.style === "split"
+          ? i % 2
+          : p.days.length === 3
+            ? i % 3
+            : i % 2
     const t = target(p, !!tired.length)
     const size = Math.min(9, Math.max(2, Math.floor(p.minutes / (t.rest > 120 ? 12 : 10))))
     const picks: Exercise[] = []
     const focus = p.focus.filter(
       (g) => !tired.includes(g) && (split === 2 || splits[split].includes(g)),
     )
-    const desired = [...focus.slice(0, p.goal === 4 ? 3 : 1), ...splits[split], ...p.focus]
+    const order =
+      p.goal === 1 && split === 2
+        ? ["quads" as const, "back" as const, ...splits[split]]
+        : splits[split]
+    const desired = [...focus.slice(0, p.goal === 4 ? 3 : 1), ...order, ...p.focus]
     const pool = available.filter((e) => !tired.includes(e.main))
     for (const group of [...desired, ...pool.map((e) => e.main)]) {
       if (picks.length >= size) break
       const options = pool.filter((e) => !picks.includes(e) && e.main === group)
       if (options.length)
-        picks.push(options[split === 2 && p.days.length > 1 && options.length > 1 ? 1 : 0])
+        picks.push(
+          options.find((e) => calibrated.has(e.id)) ??
+            options[split === 2 && p.days.length > 1 && options.length > 1 ? 1 : 0],
+        )
     }
     previous = picks.map((e) => e.main)
     const legs: Muscle[] = ["quads", "glutes", "calf", "ham"]
@@ -83,6 +103,19 @@ export function generate(p: Profile, today: string, data: Data): Plan[] {
     }
   })
 }
+export function calibration(p: Profile, today: string, data: Data): Plan {
+  const first = generate({ ...p, start: today }, today, data).find((day) => day.ids.length)
+  const ids = first?.ids.slice(0, Math.min(3, Math.floor(p.minutes / 10))) ?? []
+  return {
+    date: today,
+    title: "Калибровочная тренировка",
+    calibration: true,
+    ids,
+    target: target(p, true),
+    minutes: ids.length * 8,
+  }
+}
+
 export function streak(data: Data, today: string) {
   const s = data.settings
   if (!s) return 0

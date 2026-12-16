@@ -40,3 +40,7 @@
 | 39 | deadbug | dead-bug |
 | 40 | floor | dumbbell-floor-press |
 | 41 | hinge | romanian-deadlift |
+
+## Задняя проекция
+
+Вручную уточнены верхняя, средняя и нижняя части трапециевидной мышцы, зоны лопаток, веерообразные широчайшие мышцы и парные поясничные области. Ориентиры сверены по [StatPearls — Trapezius](https://www.ncbi.nlm.nih.gov/sites/books/NBK518994/) и [Kenhub — Latissimus dorsi](https://www.kenhub.com/en/library/anatomy/latissimus-dorsi-muscle). Схема служит для выбора группы «Спина». Она не показывает глубину слоёв и индивидуальные границы прикрепления. Передняя проекция сохранена.

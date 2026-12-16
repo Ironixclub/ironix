@@ -18,9 +18,10 @@ import {
   type Plan,
 } from "@/lib/model"
 import {
+  weightLabel,
   correctSet,
   totals,
-  valid,
+  validEntry,
   achievements,
   last,
   peak,
@@ -73,7 +74,8 @@ function Suggestion({
           .map((s) => s.kg + " кг × " + s.reps)
           .join(" / ")}
       </small>
-      <p>{tip.reason}</p>
+      {m.perDumbbell && <small>Вес одной гантели</small>}
+      {(!w.calibration || m.pain) && <p>{tip.reason}</p>}
       {kg !== undefined &&
         last(data.history, m.id)?.id === w.id &&
         (accepted ? (
@@ -111,6 +113,7 @@ export function Report({
   today,
   approve,
   correct,
+  openPlan,
   back,
 }: {
   data: Data
@@ -119,6 +122,7 @@ export function Report({
   today: string
   approve: (a: Approval) => void
   correct: (w: Workout) => void
+  openPlan: () => void
   back: () => void
 }) {
   const [editing, edit] = useState(false)
@@ -167,6 +171,11 @@ export function Report({
             ["Повторения", t.reps],
           ]}
         />
+        {w.calibration && (
+          <button className="primary" onClick={openPlan}>
+            Открыть личный план
+          </button>
+        )}
         {prev && (
           <p>
             Объём к аналогичной тренировке {dateLabel(prev.date)} · {diff > 0 ? "+" : ""}
@@ -185,6 +194,19 @@ export function Report({
           </p>
         )}
       </section>
+      {w.calibration && (
+        <section className="stack panel content">
+          <h2>Как составлен ваш план</h2>
+          <p>
+            Вес и повторения из отмеченных подходов станут стартовыми для тех же упражнений. При боли
+            вес не переносится. Для новых упражнений вес укажите сами.
+          </p>
+          <p>
+            Цель, опыт, расписание, тип тренировки и оборудование определяют выбор и порядок упражнений.
+            Исключённые группы пропускаем.
+          </p>
+        </section>
+      )}
       <section className="panel content">
         <div className="between wrap">
           <h2>Подходы и нагрузка</h2>
@@ -197,9 +219,11 @@ export function Report({
         ))}
       </section>
       {editing && <Correction w={w} close={() => edit(false)} correct={correct} />}
-      <button className="primary" onClick={back}>
-        Готово
-      </button>
+      {!w.calibration && (
+        <button className="primary" onClick={back}>
+          Готово
+        </button>
+      )}
     </div>
   )
 }
@@ -215,7 +239,11 @@ function Correction({
   const [source] = useState(w)
   const [copy, set] = useState(w)
   const conflict = JSON.stringify(source) !== JSON.stringify(w)
-  const invalid = copy.items.some((m) => m.sets.some((s) => s.done && !valid(s)))
+  const invalid = copy.items.some((m) =>
+    m.sets.some(
+      (s, i) => s.done && !validEntry(m, s) && s !== source.items.find((x) => x.id === m.id)?.sets[i],
+    ),
+  )
   return (
     <Modal title="Исправить подходы" close={close}>
       <small>
@@ -232,7 +260,7 @@ function Correction({
                   <span>{i + 1}</span>
                   {(["kg", "reps"] as const).map((k) => (
                     <label key={k}>
-                      {k === "kg" ? "Вес, кг" : "Повторы"}
+                      {k === "kg" ? weightLabel(m) : "Повторения"}
                       <input
                         inputMode={k === "kg" ? "decimal" : "numeric"}
                         value={s[k]}
@@ -260,7 +288,11 @@ function Correction({
           )}
         </div>
       ))}
-      {invalid && <p role="alert">Укажите вес от 0 до 1500 кг и от 1 до 999 повторений.</p>}
+      {invalid && (
+        <p role="alert">
+          Укажите вес до 1500 кг и от 1 до 999 повторений. Ноль допустим для своего веса.
+        </p>
+      )}
       {conflict && <p role="alert">Запись изменилась на другом устройстве. Откройте её снова.</p>}
       <button
         className="primary"
@@ -457,7 +489,10 @@ export function Progress({
             ))}
           </select>
           <Chart points={points} key={mode + period} unit="кг" />
-          <small>Объём — сумма внешнего веса × повторения. Масса тела не учитывается.</small>
+          <small>
+            Объём — записанный вес × повторения. Для пары гантелей учитываем вес одной без удвоения.
+            Старые записи не пересчитываем.
+          </small>
         </section>
         <section className="panel content">
           <h2>История</h2>

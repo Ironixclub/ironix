@@ -2,11 +2,13 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { add, starter, empty, type Workout, type Data } from "../lib/model"
 import { catalog, exercise, groups } from "../lib/catalog"
-import { generate, streak, target } from "../lib/program"
+import { calibration, generate, streak, target } from "../lib/program"
 import {
   correctSet,
   totals,
   createWorkout,
+  validEntry,
+  entryIssue,
   movement,
   recommend,
   records,
@@ -118,4 +120,72 @@ test("editing history recalculates volume and prevents a stale approval from rai
   data.history = [corrected]
   assert.equal(movement(data, "bench", target(athlete)).sets[0].kg, "40,5")
   assert.equal(recommend({ ...w.items[0], target: target(athlete, true) }, athlete).kg, undefined)
+})
+
+test("calibration respects equipment, focus, preferred style, and blocked muscles", () => {
+  const data = fixture()
+  const p = {
+    ...athlete,
+    level: 0,
+    style: "split" as const,
+    focus: ["chest" as const],
+    otherGear: "Other",
+  }
+  const first = calibration(p, today, data)
+  assert.equal(first.ids[0], "dbbench")
+  assert.equal(first.ids.length, 3)
+  assert.equal(first.target.rir, 3)
+  const w = createWorkout(data, today, first)
+  assert.equal(w.planned, undefined)
+  assert.equal(w.calibration, true)
+  const m = w.items[0]
+  assert.equal(m.perDumbbell, true)
+  const s = m.sets[0]
+  assert.ok(!validEntry(m, s))
+  Object.assign(s, { done: true, kg: "15", reps: "8" })
+  assert.equal(total(w).volume, 120)
+  assert.ok(!validEntry(m, { ...s, kg: "0" }))
+  data.history = [w]
+  const planned = movement(data, m.id, target(p))
+  assert.equal(planned.sets[0].kg, "15")
+  assert.equal(planned.sets[0].reps, "8")
+  assert.equal(planned.sets[0].done, false)
+  assert.equal(recommend(m, p).kg, undefined)
+  delete m.perDumbbell
+  assert.equal(movement(data, m.id, target(p)).sets[0].kg, "")
+  assert.equal(total(w).volume, 120)
+  data.settings!.blocked = ["dbbench"]
+  const limited = calibration({ ...p, gear: [14], avoid: ["back"] }, today, data)
+  for (const id of limited.ids) {
+    const e = exercise(id)
+    assert.deepEqual(e.equipment, [14])
+    assert.ok(![e.main, ...e.secondary].includes("back"))
+  }
+  const push = movement(data, "push", target(p))
+  assert.equal(push.sets[0].kg, "0")
+  assert.ok(validEntry(push, { ...push.sets[0], reps: "8" }))
+})
+test("full-body preference and split produce different schedules; a new block can start tomorrow", () => {
+  const data = fixture()
+  const start = add(today, 1)
+  const full = generate({ ...athlete, style: "full", start }, today, data)
+  const split = generate({ ...athlete, style: "split", start }, today, data)
+  assert.equal(full.length, 12)
+  assert.equal(full[0].title, "Всё тело")
+  assert.equal(split[0].title, "Верх тела")
+  assert.equal(split[1].title, "Низ тела")
+  assert.ok(full[0].date > today)
+})
+
+test("set feedback matches entry bounds and tolerates zero additional weight", () => {
+  const m = movement(fixture(), "curl", target(athlete))
+  const s = { ...m.sets[0], reps: "8", kg: "12,5" }
+  for (const kg of ["", "0", "1500.01", "12,1234", "-5", "abc"]) {
+    assert.match(entryIssue(m, { ...s, kg }), /Вес/)
+    assert.equal(validEntry(m, { ...s, kg }), false)
+  }
+  for (const reps of ["", "0", "-1", "1.5", "1000"])
+    assert.match(entryIssue(m, { ...s, reps }), /Повторения/)
+  assert.equal(entryIssue(m, { ...s, kg: "1500", reps: "999" }), "")
+  assert.equal(entryIssue({ ...m, id: "push" }, { ...s, kg: "0" }), "")
 })

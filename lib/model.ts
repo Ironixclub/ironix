@@ -13,6 +13,8 @@ export const profileSchema = z.object({
   level: z.number().int().min(0).max(2),
   days: z.array(z.number().int().min(0).max(6)).min(1).max(7),
   minutes: z.number().min(20).max(120),
+  style: z.enum(["auto", "full", "split"]).optional(),
+  otherGear: z.string().max(160).optional(),
   focus: z.array(z.enum(groups)),
   gear: z
     .array(
@@ -24,15 +26,32 @@ export const profileSchema = z.object({
     )
     .min(1),
   avoid: z.array(z.enum(groups)),
+  elbow: z.boolean().optional(),
   limitations: z.string().max(600),
   start: z.iso.date(),
 })
 export type Profile = z.infer<typeof profileSchema>
 export type Target = { sets: number; low: number; high: number; rest: number; rir: number }
-export type Plan = { date: string; title: string; ids: string[]; target: Target; minutes: number }
+export type Plan = {
+  calibration?: boolean
+  date: string
+  title: string
+  ids: string[]
+  target: Target
+  minutes: number
+}
 export type RepSet = { kg: string; reps: string; rir: string; effort: string; done: boolean }
-export type Movement = { id: string; sets: RepSet[]; target: Target; pain: boolean; stable: boolean }
+export type Movement = {
+  perDumbbell?: boolean
+  id: string
+  sets: RepSet[]
+  target: Target
+  pain: boolean
+  stable: boolean
+}
 export type Workout = {
+  calibration?: boolean
+  autoRest?: boolean
   id: string
   title: string
   date: string
@@ -52,6 +71,7 @@ export type Measurement = {
   arm?: number
 }
 export type Settings = {
+  needsCalibration?: boolean
   profile: Profile
   blocked?: string[]
   archive: string[]

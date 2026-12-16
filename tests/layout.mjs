@@ -41,9 +41,9 @@ try {
       }
     }
   }
-  await click("Начать тренировку")
-  await page.getByLabel("Вес 1", { exact: true }).fill("12,5")
-  await page.getByLabel("Повторы 1", { exact: true }).fill("8")
+  await click("Демо · Верх тела")
+  await page.getByLabel("Вес одной гантели, кг · Подход 1", { exact: true }).fill("12,5")
+  await page.getByLabel("Повторения · Подход 1", { exact: true }).fill("8")
   await click("Засчитать подход 1")
   await click("Пропустить")
   await page.locator(".queue .item").nth(1).click()
