@@ -1,20 +1,20 @@
 @import "tailwindcss";
 :root {
   color-scheme: dark;
-  --fg: #f4f4f3;
-  --muted: #a2a2a6;
+  --fg: #f6f5f3;
+  --muted: #aba9a6;
   --ti: #ddd1c1;
-  --edge: #ffffff16;
-  --metal: linear-gradient(115deg, #e9e2d9, #d3c8ba 45%, #c4b9aa 75%, #d6ccbe);
-  --panel: linear-gradient(125deg, #1c1c1ee8, #151516f2 75%);
-  --radius: 25px;
+  --edge: #ffffff1c;
+  --metal: linear-gradient(110deg, #eee9e1, #d5ccbe 46%, #c7bcac 79%, #ded6ca);
+  --panel: linear-gradient(132deg, #ffffff09, transparent 62%), #171718d9;
+  --radius: 24px;
 }
 * {
   box-sizing: border-box;
 }
 body {
   margin: 0;
-  background: radial-gradient(ellipse 75% 680px at 36% -260px, #25232170, transparent), #09090a;
+  background: radial-gradient(ellipse 75% 680px at 36% -260px, #514a4066, transparent), #080809;
   color: var(--fg);
   font:
     15px/1.45 "Inter Variable",
@@ -309,14 +309,14 @@ nav .chosen {
   border: 1px solid var(--edge);
   background: var(--panel);
   box-shadow:
-    inset 0 1px 0 #ffffff04,
+    inset 0 1px 0 #ffffff0a,
     0 12px 32px #0001;
   min-width: 0;
   overflow: hidden;
 }
 .hero,
 .week {
-  height: 340px;
+  min-height: 354px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -338,7 +338,7 @@ nav .chosen {
 }
 .hero::before {
   background: url(/workout.webp) right 31% / 82% auto no-repeat;
-  filter: sepia(0.14);
+  filter: grayscale(0.82) sepia(0.12) contrast(1.06);
 }
 .hero::after {
   background:
@@ -350,7 +350,7 @@ nav .chosen {
   margin-top: -6px;
 }
 .heroTitle h2 {
-  font-size: clamp(40px, 4vw, 56px);
+  font-size: clamp(44px, 4.3vw, 66px);
   font-weight: 620;
   letter-spacing: -0.055em;
   line-height: 1.08;
@@ -372,7 +372,6 @@ nav .chosen {
 .kicker i {
   width: 7px;
   height: 7px;
-  box-shadow: 0 0 10px #e4ceb24d;
 }
 .facts {
   color: #ceced1;
@@ -999,7 +998,7 @@ progress::-webkit-progress-value {
   }
   .hero,
   .week {
-    height: 315px;
+    min-height: 325px;
   }
   .hero {
     padding: 24px;
@@ -1170,7 +1169,7 @@ progress::-webkit-progress-value {
     grid-template-columns: 100%;
   }
   .hero {
-    height: 305px;
+    min-height: 305px;
   }
   .hero::before {
     background-size: auto 105%;
@@ -1180,7 +1179,7 @@ progress::-webkit-progress-value {
     font-size: 41px;
   }
   .week {
-    height: auto;
+    min-height: 0;
     gap: 18px;
   }
   .weekcore {
@@ -1242,7 +1241,7 @@ progress::-webkit-progress-value {
     font-size: 19px;
   }
   .hero {
-    height: 282px;
+    min-height: 290px;
     padding: 20px;
   }
   .hero::before {
@@ -1258,7 +1257,7 @@ progress::-webkit-progress-value {
     margin-right: -6px;
   }
   .heroTitle h2 {
-    font-size: 36px;
+    font-size: 40px;
   }
   .heroTitle p {
     font-size: 14px;
@@ -1348,7 +1347,7 @@ progress::-webkit-progress-value {
     padding-inline: 12px;
   }
   nav button {
-    font-size: 8.5px;
+    font-size: 9px;
   }
   .content,
   .week,
@@ -1503,5 +1502,522 @@ dialog .item .pose {
   .filterFields select {
     font-size: 12px;
     padding-inline: 5px;
+  }
+}
+
+/* Titanium Glass · app frame */
+html {
+  scroll-padding-block: 28px calc(114px + env(safe-area-inset-bottom));
+}
+body {
+  font-variant-numeric: tabular-nums;
+  background-attachment: fixed;
+}
+::selection {
+  background: #dccbb942;
+}
+:where(.stack, .row, .between, .grow, .welcome) > * {
+  min-width: 0;
+}
+:where(small, p, .item, .account) {
+  overflow-wrap: anywhere;
+}
+:where(.circle, .chip, .option, .secondary, .mark):focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--ti);
+  outline-offset: 3px;
+}
+.primary {
+  box-shadow:
+    inset 0 1px 0 #fff9,
+    inset 0 -1px 0 #574f49aa,
+    0 4px 14px #0003;
+}
+button:disabled {
+  filter: saturate(0.25);
+}
+button:active:not(:disabled) {
+  transition-duration: 80ms;
+}
+.hero {
+  gap: 18px;
+}
+.heroTitle {
+  margin-top: auto;
+}
+.heroActions {
+  margin-top: 10px;
+}
+.heroActions .link {
+  color: white;
+  text-shadow: 0 1px 4px black;
+}
+.hero .kicker {
+  padding: 8px 12px;
+  background: #10101080;
+  backdrop-filter: blur(16px);
+  border: 1px solid #ffffff27;
+  border-radius: 40px;
+  font-size: 10px;
+  letter-spacing: 0.09em;
+  color: #eee9e2;
+}
+.hero .facts {
+  margin-top: 0;
+}
+.hero .primary {
+  border-radius: 100px;
+}
+.weekRing svg {
+  stroke-width: 7px;
+}
+.weekRing circle:last-child {
+  transition: stroke-dasharray 0.5s;
+}
+.weekRing b span {
+  font-size: 0.6em;
+}
+.date {
+  color: var(--ti);
+  font-size: 13px;
+  font-weight: 500;
+}
+.chain {
+  display: none;
+}
+.calendar .day {
+  border-radius: 100px;
+  height: 74px;
+  width: 46px;
+  gap: 5px;
+}
+.calendar button:not(.day) {
+  height: 50px;
+}
+.panel.exercises {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  padding-inline: 0;
+}
+.exercises .item {
+  padding-block: 15px;
+}
+.dashboard aside .panel:not(:first-child) {
+  box-shadow: none;
+  background: none;
+  border: 0;
+  padding-top: 8px;
+}
+.sessionHeader {
+  display: none;
+}
+@media (min-width: 1101px) {
+  body:has(.appHeader) {
+    padding-left: clamp(198px, 16vw, 258px);
+  }
+  .appHeader {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: clamp(198px, 16vw, 258px);
+    border-right: 1px solid var(--edge);
+    background: linear-gradient(165deg, #191817aa, #10101180);
+    z-index: 9;
+  }
+  .appHeader .top {
+    margin: 0;
+    padding: 45px 18px 28px;
+    align-items: stretch;
+    flex-direction: column;
+    height: 100dvh;
+    overflow: auto;
+    justify-content: flex-start;
+  }
+  .appHeader .logo {
+    width: 136px;
+  }
+  nav {
+    margin-top: 46px;
+    display: grid;
+    padding: 0;
+    gap: 8px;
+    background: none;
+    border: none;
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+  nav button {
+    justify-content: flex-start;
+    gap: 15px;
+    min-height: 52px;
+    border-radius: 15px;
+    font-size: 15px;
+  }
+  nav .chosen {
+    background: #d4c4af1c;
+    color: #f5ecdd;
+    box-shadow:
+      inset 0 0 0 1px #e3d3b626,
+      inset 0 1px 0 #fff1;
+  }
+  nav .chosen svg {
+    color: var(--ti);
+  }
+  .appHeader .account {
+    margin-top: auto;
+    border-top: 1px solid var(--edge);
+    padding: 22px 4px 0;
+    justify-content: flex-start;
+  }
+  .appHeader .account > svg {
+    margin-left: auto;
+  }
+  main.shell {
+    max-width: 1320px;
+    padding-inline: clamp(32px, 3.2vw, 60px);
+    padding-top: 44px;
+  }
+  .dashboard {
+    grid-template-columns: minmax(0, 1.78fr) minmax(336px, 1fr);
+    gap: 26px;
+  }
+  .calendar {
+    gap: clamp(5px, 0.7vw, 14px);
+  }
+  .hero::before {
+    background-size: auto 115%;
+    background-position: right 30%;
+  }
+  .heroTitle p {
+    max-width: 83%;
+  }
+  .week,
+  .hero {
+    align-self: stretch;
+    min-height: clamp(350px, 26vw, 405px);
+  }
+  .week {
+    background: linear-gradient(145deg, #292724a3, #131314cc 78%);
+  }
+  .weekcore {
+    flex-direction: column;
+    gap: 18px;
+  }
+  .weekRing {
+    width: 46%;
+    max-width: 146px;
+  }
+  .metrics {
+    display: flex;
+    justify-content: space-evenly;
+    align-self: stretch;
+    gap: 0;
+  }
+  .metrics > div {
+    flex: 1;
+    flex-direction: column-reverse;
+    gap: 4px;
+    font-size: 12px;
+  }
+  .metrics > div + div {
+    border-left: 1px solid var(--edge);
+  }
+  .metrics b {
+    font-size: clamp(14px, 1.12vw, 19px);
+  }
+  .metrics svg {
+    display: none;
+  }
+  .streak {
+    padding-top: 18px;
+  }
+}
+@media (min-width: 1101px) and (max-width: 1250px) {
+  .hero {
+    padding: 24px;
+  }
+  .hero::before {
+    background-position: calc(100% + 55px) center;
+  }
+  .calendar .day {
+    width: 40px;
+  }
+  .heroTitle h2 {
+    font-size: 46px;
+  }
+}
+@media (max-width: 800px) {
+  header {
+    border: 0;
+    background: none;
+  }
+  .top {
+    padding-top: 8px;
+  }
+  .chain {
+    display: flex;
+    margin-left: auto;
+    font-weight: 600;
+    font-size: 15px;
+    gap: 5px;
+  }
+  .chain svg {
+    color: #ed9955;
+    fill: #ed9955;
+    width: 18px;
+  }
+  .appHeader .account > span:nth-child(2),
+  .appHeader .account > svg {
+    display: none;
+  }
+  main.shell {
+    padding-top: 18px;
+  }
+  nav {
+    width: min(94vw, 470px);
+    padding: 6px;
+    border-radius: 38px;
+    background: linear-gradient(150deg, #4f4c476b, #19191c80 58%), #111112a8;
+    backdrop-filter: blur(26px) saturate(120%);
+
+    border-color: #ffffff30;
+    box-shadow:
+      0 10px 35px #000b,
+      inset 0 1px 0 #ffffff1c;
+  }
+  nav button {
+    border-radius: 32px;
+    min-height: 53px;
+    color: #c2c1c0;
+    gap: 5px;
+  }
+  nav .chosen {
+    color: #1d1b19;
+    background: var(--metal);
+  }
+  nav button svg {
+    height: 20px;
+    width: 20px;
+  }
+  .welcome {
+    gap: 16px;
+    margin-bottom: 17px;
+  }
+  .calendar .day {
+    width: 12%;
+    height: 64px;
+    gap: 3px;
+  }
+  .dashboard {
+    gap: 14px;
+  }
+  .exercises {
+    grid-row: 2;
+    padding-block: 12px 0;
+  }
+  .exercises .item {
+    padding-block: 10px;
+  }
+  .hero {
+    gap: 14px;
+  }
+  .week {
+    min-height: 0;
+  }
+  .heroActions {
+    margin-top: 6px;
+  }
+  .hero .kicker {
+    font-size: 9px;
+    letter-spacing: 0.06em;
+  }
+  .heroTitle p {
+    max-width: 88%;
+    text-shadow: 0 1px 6px #000;
+  }
+  .heroActions:has(.link) {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px;
+  }
+  dialog {
+    margin: auto auto 0;
+    width: 100%;
+    max-width: 100%;
+    border-radius: 26px 26px 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+@media (max-width: 370px) {
+  nav {
+    width: 97vw;
+    padding: 4px;
+    gap: 0;
+  }
+  nav button {
+    font-size: 8.8px;
+  }
+  .heroTitle h2 {
+    font-size: 34px;
+  }
+}
+/* Program, profile and sign-in */
+.profileGrid,
+.planGrid,
+.wizard {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 22px;
+}
+.profileGrid h1 {
+  grid-column: 1/-1;
+}
+.identity .avatar {
+  width: 64px;
+  height: 64px;
+  font-size: 26px;
+}
+.identity .row {
+  gap: 18px;
+}
+.planWeek > div + div {
+  border-bottom: 1px solid var(--edge);
+}
+.planWeek > div:last-child {
+  border-bottom: 0;
+}
+.planWeek .item[aria-expanded="true"] > svg:last-child {
+  transform: rotate(90deg);
+}
+.planWeek .item[aria-expanded="true"] b {
+  color: var(--ti);
+}
+.wizard {
+  max-width: 1040px;
+  margin: auto;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 40px;
+}
+.wizardSteps {
+  padding-top: 20px;
+}
+.wizardSteps ol {
+  display: grid;
+  gap: 18px;
+  margin-top: 32px;
+}
+.wizardSteps li {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  color: var(--muted);
+}
+.wizardSteps li span {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #ffffff0b;
+  font-size: 13px;
+}
+.wizardSteps li[aria-current] {
+  color: var(--fg);
+  font-weight: 550;
+}
+.wizardSteps li[aria-current] span {
+  background: var(--metal);
+  color: #111;
+}
+.setup {
+  width: 100%;
+  max-width: none;
+  overflow: visible;
+}
+.wizardNext {
+  position: sticky;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  box-shadow: 0 8px 24px #0008;
+}
+.geargrid .gear {
+  width: min(100%, 106px);
+}
+.geargrid button {
+  background: #101011;
+  overflow-wrap: anywhere;
+  justify-content: flex-start;
+}
+.geargrid .picked {
+  background: #242320;
+  border-color: #c0b29c80;
+}
+.geargrid svg {
+  height: 22px;
+  width: 22px;
+  background: var(--ti);
+  border-radius: 100%;
+  padding: 4px;
+  stroke-width: 3;
+  color: #191919;
+}
+.access {
+  max-width: 500px;
+}
+.accessPhoto {
+  background:
+    linear-gradient(90deg, #10101090, transparent),
+    url(/workout.webp) center 25% / cover;
+  height: 156px;
+  border-radius: 16px;
+  filter: grayscale(1);
+}
+.switcher {
+  display: flex;
+  border-radius: 16px;
+  padding: 4px;
+  background: #0c0c0d;
+  gap: 5px;
+}
+.switcher button {
+  flex: 1;
+  padding: 10px 6px;
+  border-radius: 12px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.switcher [aria-pressed="true"] {
+  background: #343330;
+  color: var(--fg);
+}
+@media (min-width: 960px) {
+  .bodyPick {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-items: center;
+    gap: 20px;
+  }
+  .bodyPick .anatomy svg {
+    height: 310px;
+  }
+  .geargrid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (max-width: 900px) {
+  .profileGrid,
+  .wizard,
+  .planGrid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .wizardSteps {
+    display: none;
+  }
+}
+
+@media (min-width: 901px) {
+  .planWeek:has([aria-expanded="true"]) {
+    grid-row: span 3;
   }
 }

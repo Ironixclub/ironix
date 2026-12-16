@@ -104,6 +104,9 @@ export function ExRow({
     </button>
   )
 }
+function scrollToTitle(node: HTMLDivElement | null) {
+  node?.closest("dialog")?.scrollTo(0, 0)
+}
 export function Details({
   id,
   close,
@@ -133,13 +136,7 @@ export function Details({
   )
   return (
     <Modal title="Об упражнении" close={close}>
-      <div
-        key={current}
-        className="stack"
-        ref={(node) => {
-          if (node) node.closest("dialog")?.scrollTo(0, 0)
-        }}
-      >
+      <div key={current} className="stack" ref={scrollToTitle}>
         <div className="illustration">
           <Illustration id={current} />
           <Body selected={[e.main]} secondary={e.secondary} />

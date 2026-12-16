@@ -1,6 +1,14 @@
 "use client"
 import { useEffect, useRef, useState, useCallback, useMemo } from "react"
-import { House, Dumbbell, BookOpen, ChartNoAxesCombined, UserRound, ChevronDown } from "lucide-react"
+import {
+  House,
+  Dumbbell,
+  BookOpen,
+  ChartNoAxesCombined,
+  UserRound,
+  ChevronDown,
+  Flame,
+} from "lucide-react"
 import {
   add,
   iso,
@@ -12,7 +20,7 @@ import {
   type Profile,
 } from "@/lib/model"
 import { cloud, decodeSnapshot, read, save, sync, update, type Store } from "@/lib/storage"
-import { generate, scheduled } from "@/lib/program"
+import { generate, scheduled, streak } from "@/lib/program"
 import { createWorkout } from "@/lib/training"
 import { Home, Plans, type Screen } from "./Home"
 import { Library } from "./Shared"
@@ -218,26 +226,51 @@ function Session({ user: { id, email }, account }: { user: Identity; account: bo
       : "Синхронизировано"
   return (
     <>
-      <header>
+      <header
+        className={
+          view === "active"
+            ? "sessionHeader"
+            : view === "setup" || view === "loading"
+              ? "simpleHeader"
+              : "appHeader"
+        }
+      >
         <div className="shell top">
           <button onClick={() => go("home")}>
             <img className="logo" src="/brand/ironix-logo.svg" alt="IRONIX" />
           </button>
           {view !== "active" && view !== "setup" && view !== "loading" && (
-            <nav>
+            <nav aria-label="Разделы">
               {routes.map(([key, label, Icon]) => (
-                <button key={key} className={key === view ? "chosen" : ""} onClick={() => go(key)}>
+                <button
+                  key={key}
+                  aria-current={
+                    key === view || (view === "report" && key === "progress") ? "page" : undefined
+                  }
+                  className={key === view || (view === "report" && key === "progress") ? "chosen" : ""}
+                  onClick={() => go(key)}
+                >
                   <Icon />
-                  {label}
+                  <span>{label}</span>
                 </button>
               ))}
             </nav>
+          )}
+          {profile && view === "home" && (
+            <button
+              className="chain"
+              onClick={() => go("profile")}
+              aria-label={"Серия тренировок · " + streak(data, today)}
+            >
+              <Flame />
+              {streak(data, today)}
+            </button>
           )}
           <button className="account" aria-label="Открыть профиль" onClick={() => go("profile")}>
             <span className="avatar">
               {profile?.name ? profile.name[0].toUpperCase() : <UserRound />}
             </span>
-            <span>{guest ? "Гость" : profile?.name || "Профиль"}</span>
+            <span>{profile?.name || (guest ? "Гость" : "Профиль")}</span>
             <ChevronDown />
           </button>
         </div>
@@ -267,7 +300,7 @@ function Session({ user: { id, email }, account }: { user: Identity; account: bo
               )}
             </p>
           )}
-          {view === "home" && <Home {...props} />}
+          {view === "home" && <Home key={today} {...props} />}
           {view === "plan" && <Plans {...props} />}
           {view === "library" && (
             <div className="stack">
@@ -291,7 +324,13 @@ function Session({ user: { id, email }, account }: { user: Identity; account: bo
           )}
           {view === "auth" && <Auth back={() => go("home")} />}
           {view === "setup" && (
-            <Setup profile={profile} today={today} save={setup} cancel={() => go("profile")} />
+            <Setup
+              data={data}
+              profile={profile}
+              today={today}
+              save={setup}
+              cancel={() => go("profile")}
+            />
           )}
           {view === "active" && draft && (
             <Active w={draft} data={data} save={saveDraft} finish={finish} back={() => go("home")} />
