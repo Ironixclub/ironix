@@ -3,7 +3,7 @@ import ts from "eslint-config-next/typescript"
 const config = [
   ...next,
   ...ts,
-  { ignores: [".next/**", "next-env.d.ts"] },
+  { ignores: [".cache/**", "test-results/**", ".next/**", "next-env.d.ts"] },
   { rules: { "@next/next/no-img-element": "off" } },
 ]
 export default config

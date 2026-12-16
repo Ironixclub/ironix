@@ -14,14 +14,24 @@ page.setDefaultTimeout(5000)
 const click = async (name) => page.getByRole("button", { name, exact: true }).first().click()
 const snap = async (name) => {
   await page.waitForTimeout(300)
-  await page.screenshot({ path: "/tmp/ironix-" + name + ".png" })
+  await page.screenshot({ path: "test-results/ironix-" + name + ".png" })
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
 }
 const field = (name) => page.getByLabel(name, { exact: true })
 const contains = async (text) => page.getByText(text, { exact: false }).first().waitFor()
 try {
+  await page.goto(new URL("/favicon.svg", base).href)
+  await page.evaluate(async () => {
+    await caches.open("ironix-shell-1")
+    await caches.open("other-app")
+  })
   await page.goto(base)
   await page.waitForLoadState("networkidle")
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready
+  })
+  await page.waitForFunction(async () => !(await caches.has("ironix-shell-1")))
+  assert.ok(await page.evaluate(() => caches.has("other-app")))
   await click("Открыть профиль")
   await click("Настроить профиль")
   for (const [i, v] of ["Ирина", "25", "170", "62"].entries())
@@ -44,12 +54,19 @@ try {
   for (const n of [1, 2, 3]) {
     await field("Вес " + n).fill("30")
     await field("Повторы " + n).fill("12")
-    await click("Готово " + n)
+    await click(n === 1 ? "Засчитать подход 1" : "Готово " + n)
     await field("Запас " + n).selectOption("3")
     await field("Сложность " + n).selectOption("Легко")
   }
   await field("Техника стабильна во всех подходах").check()
   await snap("active")
+  const restEnd = () =>
+    page.evaluate(() => JSON.parse(localStorage.getItem("ironix-v1:guest")).draft.restEnd)
+  const before = await restEnd()
+  await click("+15 с")
+  assert.equal(await restEnd(), before + 15000)
+  await click("−15 с")
+  assert.equal(await restEnd(), before)
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true))
   await context.setOffline(true)
   await page.reload({ waitUntil: "domcontentloaded" })
@@ -58,6 +75,8 @@ try {
   assert.equal(await field("Вес 1").inputValue(), "30")
   assert.equal(await field("Повторы 3").inputValue(), "12")
   console.log("Offline reload, draft and timer recovered")
+  assert.equal(await restEnd(), before)
+  assert.ok(await page.evaluate(async () => !!(await caches.match("/movements.webp"))))
   await click("Пропустить")
   await click("Завершить")
   await click("Сохранить тренировку")
@@ -109,6 +128,35 @@ try {
   assert.equal(saved.data.history.length, 1)
   assert.equal(saved.data.measurements[0].waist, 70)
   assert.equal(saved.draft, undefined)
+  await click("Прогресс")
+  await click("7 дней")
+  await field("Поиск по истории").fill("жим")
+  await page.locator(".item").first().click()
+  await click("Исправить подходы")
+  await page.getByLabel("Вес, кг", { exact: true }).first().fill("20")
+  await click("Сохранить изменения")
+  await contains("960 кг")
+  assert.equal(await page.getByText("Минимальный шаг", { exact: false }).count(), 0)
+  await page.reload()
+  const fixed = await page.evaluate(
+    () => JSON.parse(localStorage.getItem("ironix-v1:guest")).data.history,
+  )
+  assert.equal(fixed.length, 1)
+  assert.equal(fixed[0].id, saved.data.history[0].id)
+  assert.equal(fixed[0].items[0].sets[0].kg, "20")
+  assert.ok(
+    await page.evaluate(async () => {
+      for (const k of await caches.keys()) {
+        const c = await caches.open(k)
+        for (const req of await c.keys()) {
+          const u = new URL(req.url)
+          if (u.origin !== location.origin || u.pathname.startsWith("/api/") || req.method !== "GET")
+            return false
+        }
+      }
+      return true
+    }),
+  )
   assert.deepEqual(errors, [])
   console.log("Workout, report, recommendation, library, measurements, history and pause passed")
 } catch (e) {
