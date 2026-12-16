@@ -4,6 +4,8 @@ import { catalog, exercise, groups, muscles, gear, levels, type Muscle } from "@
 import { type Target, type Workout, type Data, dateLabel } from "@/lib/model"
 import { allowed } from "@/lib/program"
 import { last } from "@/lib/training"
+import atlas from "@/lib/illustrations.json"
+import { countExercises } from "@/lib/model"
 import { Body } from "./Body"
 export function Modal({
   title,
@@ -23,6 +25,7 @@ export function Modal({
   return (
     <dialog
       ref={ref}
+      aria-label={title}
       onCancel={close}
       onClick={(e) => {
         if (e.target === ref.current) close()
@@ -50,6 +53,17 @@ export function Gear({ i }: { i: number }) {
     />
   )
 }
+export function Illustration({ id }: { id: string }) {
+  const index = (atlas as Record<string, number>)[id]
+  if (index === undefined) return <Gear i={exercise(id).equipment[0]} />
+  return (
+    <span
+      className="pose"
+      aria-hidden="true"
+      style={{ backgroundPosition: (index % 6) * 20 + "% " + (Math.floor(index / 6) * 100) / 6 + "%" }}
+    />
+  )
+}
 export function ExRow({
   id,
   target,
@@ -67,7 +81,7 @@ export function ExRow({
   const prev = previous?.items.find((m) => m.id === id)
   return (
     <button className="item" onClick={click}>
-      <Gear i={e.equipment[0]} />
+      <Illustration id={id} />
       <span className="grow">
         <b>{e.name}</b>
         <small>
@@ -96,11 +110,13 @@ export function Details({
   data,
   target,
   choose,
+  exclude = [],
 }: {
   id: string
   close: () => void
   data: Data
   target?: Target
+  exclude?: string[]
   choose?: (id: string) => void
 }) {
   const [current, set] = useState(id),
@@ -111,15 +127,22 @@ export function Details({
     (a) =>
       !data.settings?.blocked?.includes(a.id) &&
       a.id !== current &&
+      !exclude.includes(a.id) &&
       a.main === e.main &&
       (!p || allowed(a, p)),
   )
   return (
     <Modal title="Об упражнении" close={close}>
-      <div key={current} className="stack">
+      <div
+        key={current}
+        className="stack"
+        ref={(node) => {
+          if (node) node.closest("dialog")?.scrollTo(0, 0)
+        }}
+      >
         <div className="illustration">
-          <Gear i={e.equipment[0]} />
-          <Body selected={[e.main, ...e.secondary]} />
+          <Illustration id={current} />
+          <Body selected={[e.main]} secondary={e.secondary} />
         </div>
         <div>
           <h2>{e.name}</h2>
@@ -138,14 +161,25 @@ export function Details({
           {e.secondary.length > 0 &&
             " Также работают " + e.secondary.map((g) => muscles[g].toLowerCase()).join(", ") + "."}
         </p>
-        <div>
-          <b>Техника</b>
-          <p>{e.technique}</p>
-        </div>
-        <div>
-          <b>Частые ошибки</b>
-          <p>{e.errors}</p>
-        </div>
+        <small>Иллюстрация для поиска упражнения. Технику уточните у тренера.</small>
+        <details className="technique">
+          <summary>Техника и частые ошибки</summary>
+          <p>Контролируйте движение, избегайте рывков и задержки дыхания. При боли остановитесь.</p>
+          <a
+            href="https://www.mayoclinic.org/healthy-lifestyle/fitness/in-depth/weight-training/art-20045842"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Общие принципы · Mayo Clinic ↗
+          </a>
+          <a
+            href="https://www.acefitness.org/resources/everyone/exercise-library/"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Библиотека упражнений · ACE ↗
+          </a>
+        </details>
         {e.video && <video controls src={e.video} />}
         {w && (
           <div>
@@ -191,47 +225,98 @@ export function Library({
   const [query, setQuery] = useState(""),
     [filter, setFilter] = useState<Muscle | "">(""),
     [detail, show] = useState(""),
+    [equipment, equip] = useState(""),
     [mine, toggle] = useState(!!choose)
+  const normalize = (text: string) => text.toLowerCase().replaceAll("ё", "е").trim()
+  const words = normalize(query).split(/\s+/)
   const result = catalog.filter(
     (e) =>
-      (!choose || !data.settings?.blocked?.includes(e.id)) &&
+      (!(choose || mine) || !data.settings?.blocked?.includes(e.id)) &&
+      (equipment === "" || e.equipment.includes(Number(equipment))) &&
       (!filter || e.main === filter) &&
       (!mine || !data.settings || allowed(e, data.settings.profile)) &&
-      [e.name, ...e.equipment.map((i) => gear[i])]
-        .join(" ")
-        .toLowerCase()
-        .includes(query.toLowerCase().trim()) &&
+      words.every((word) =>
+        normalize([e.name, muscles[e.main], ...e.equipment.map((i) => gear[i])].join(" ")).includes(
+          word,
+        ),
+      ) &&
       !exclude.includes(e.id),
   )
   return (
-    <div className="stack">
-      <label className="search">
-        <Search />
-        <input
-          aria-label="Поиск"
-          placeholder="Название или оборудование"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-      </label>
-      <div className="row wrap">
-        <select
-          aria-label="Мышцы"
-          value={filter}
-          onChange={(e) => setFilter(e.target.value as Muscle | "")}
-        >
-          <option value="">Все мышцы</option>
-          {groups.map((g) => (
-            <option key={g} value={g}>
-              {muscles[g]}
-            </option>
-          ))}
-        </select>
-        <button className={"chip " + (mine ? "on" : "")} onClick={() => toggle(!mine)}>
-          {mine && <Check />}Под мой профиль
-        </button>
-      </div>
-      <div className="list">
+    <div className={choose ? "stack chooser" : "library"}>
+      <aside className={choose ? "stack" : "panel content stack filters"}>
+        <label className="search">
+          <Search />
+          <input
+            aria-label="Поиск"
+            type="search"
+            placeholder="Упражнение, мышца, инвентарь"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </label>
+        <div className="filterFields">
+          <select
+            aria-label="Мышцы"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value as Muscle | "")}
+          >
+            <option value="">Все мышцы</option>
+            {groups.map((g) => (
+              <option key={g} value={g}>
+                {muscles[g]}
+              </option>
+            ))}
+          </select>
+          <select aria-label="Инвентарь" value={equipment} onChange={(e) => equip(e.target.value)}>
+            <option value="">Весь инвентарь</option>
+            {gear.map((g, i) => (
+              <option key={g} value={i}>
+                {g}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="between">
+          <button
+            aria-pressed={mine}
+            className={"chip " + (mine ? "on" : "")}
+            onClick={() => toggle(!mine)}
+          >
+            {mine && <Check />}Под мой профиль
+          </button>
+          {(query || filter || equipment || mine !== !!choose) && (
+            <button
+              className="link"
+              onClick={() => {
+                setFilter("")
+                equip("")
+                setQuery("")
+                toggle(!!choose)
+              }}
+            >
+              Сбросить
+            </button>
+          )}
+        </div>
+        {!choose && (
+          <details
+            className="mapFilter"
+            open={typeof window !== "undefined" && window.innerWidth > 800}
+          >
+            <summary>Выбрать на карте</summary>
+            <Body selected={filter ? [filter] : []} toggle={(m) => setFilter(m === filter ? "" : m)} />
+            <small className="text-center">
+              {filter ? muscles[filter] : "Выберите основную группу мышц"}
+            </small>
+          </details>
+        )}
+      </aside>
+      <div className={choose ? "list" : "list panel content"}>
+        <div className="between listTitle">
+          <h2 aria-live="polite">{countExercises(result.length)}</h2>
+          <small>{filter ? muscles[filter] : "Все мышцы"}</small>
+        </div>
         {result.map((e) => (
           <div key={e.id} className="row">
             <ExRow id={e.id} click={() => show(e.id)} />
@@ -245,19 +330,7 @@ export function Library({
         {!result.length && <p>Ничего не найдено. Измените поиск или фильтры.</p>}
       </div>
       {detail && (
-        <Details
-          id={detail}
-          data={data}
-          close={() => show("")}
-          choose={
-            choose
-              ? (id) => {
-                  if (!exclude.includes(id)) choose(id)
-                  else show("")
-                }
-              : undefined
-          }
-        />
+        <Details id={detail} data={data} close={() => show("")} choose={choose} exclude={exclude} />
       )}
     </div>
   )

@@ -270,11 +270,9 @@ function Session({ user: { id, email }, account }: { user: Identity; account: bo
           {view === "home" && <Home {...props} />}
           {view === "plan" && <Plans {...props} />}
           {view === "library" && (
-            <div className="stack narrow">
+            <div className="stack">
               <h1>Упражнения</h1>
-              <section className="panel content">
-                <Library data={data} />
-              </section>
+              <Library data={data} />
             </div>
           )}
           {view === "profile" && (
