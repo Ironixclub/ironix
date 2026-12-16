@@ -1,0 +1,119 @@
+import { z } from "zod"
+import { groups, gear, goals, type Muscle } from "./catalog"
+export const profileSchema = z.object({
+  name: z.string().trim().min(1).max(35),
+  age: z.number().int().min(10).max(100),
+  height: z.number().min(80).max(250),
+  weight: z.number().min(20).max(400),
+  goal: z
+    .number()
+    .int()
+    .min(0)
+    .max(goals.length - 1),
+  level: z.number().int().min(0).max(2),
+  days: z.array(z.number().int().min(0).max(6)).min(1).max(7),
+  minutes: z.number().min(20).max(120),
+  focus: z.array(z.enum(groups)),
+  gear: z
+    .array(
+      z
+        .number()
+        .int()
+        .min(0)
+        .max(gear.length - 1),
+    )
+    .min(1),
+  avoid: z.array(z.enum(groups)),
+  limitations: z.string().max(600),
+  start: z.iso.date(),
+})
+export type Profile = z.infer<typeof profileSchema>
+export type Target = { sets: number; low: number; high: number; rest: number; rir: number }
+export type Plan = { date: string; title: string; ids: string[]; target: Target; minutes: number }
+export type RepSet = { kg: string; reps: string; rir: string; effort: string; done: boolean }
+export type Movement = { id: string; sets: RepSet[]; target: Target; pain: boolean; stable: boolean }
+export type Workout = {
+  id: string
+  title: string
+  date: string
+  planned?: string
+  started: number
+  end?: number
+  restEnd: number
+  current?: number
+  items: Movement[]
+}
+export type Measurement = {
+  date: string
+  weight?: number
+  waist?: number
+  chest?: number
+  hip?: number
+  arm?: number
+}
+export type Settings = {
+  profile: Profile
+  blocked?: string[]
+  archive: string[]
+  pauses: { from: string; to?: string }[]
+}
+export type Approval = { workout: string; exercise: string; kg: number }
+export type Data = {
+  settings?: Settings
+  history: Workout[]
+  measurements: Measurement[]
+  approvals: Approval[]
+}
+export const empty = (): Data => ({ history: [], measurements: [], approvals: [] })
+export const pad = (n: number) => String(n).padStart(2, "0")
+export const iso = (d = new Date()) =>
+  [d.getFullYear(), pad(d.getMonth() + 1), pad(d.getDate())].join("-")
+export const local = (day: string) => new Date(day + "T12:00:00")
+export function add(day: string, n: number) {
+  const d = local(day)
+  d.setDate(d.getDate() + n)
+  return iso(d)
+}
+export const weekday = (day: string) => (local(day).getDay() + 6) % 7
+export const monday = (day: string) => add(day, -weekday(day))
+export const dateLabel = (day: string, full = false) =>
+  local(day).toLocaleDateString("ru-RU", {
+    day: "numeric",
+    month: "long",
+    ...(full ? { weekday: "long" } : {}),
+  })
+export const weekDays = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
+export function clock(ms: number) {
+  const sec = Math.max(0, Math.floor(ms / 1000))
+  return [Math.floor(sec / 3600) || null, Math.floor(sec / 60) % 60, sec % 60]
+    .filter((x) => x !== null)
+    .map(pad)
+    .join(":")
+}
+export function plural(n: number, forms: string[]) {
+  return forms[
+    n % 100 >= 11 && n % 100 <= 14 ? 2 : n % 10 === 1 ? 0 : n % 10 >= 2 && n % 10 <= 4 ? 1 : 2
+  ]
+}
+export const countExercises = (n: number) =>
+  n + " " + plural(n, ["упражнение", "упражнения", "упражнений"])
+export function starter(today: string): Profile {
+  return {
+    name: "",
+    age: 0,
+    height: 0,
+    weight: 0,
+    goal: 0,
+    level: 1,
+    days: [0, 2, 4].map((i) => weekday(add(today, i))),
+    minutes: 60,
+    focus: [],
+    gear: gear.map((_, i) => i),
+    avoid: [],
+    limitations: "",
+    start: today,
+  }
+}
+export interface AIProvider {
+  suggest(context: { goal: number; focus: Muscle[]; history: Workout[] }): Promise<string>
+}
