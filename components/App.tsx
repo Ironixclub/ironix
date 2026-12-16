@@ -70,6 +70,7 @@ function Session({ user: { id, email }, account }: { user: Identity; account: bo
   const [screen, setScreen] = useState<Screen>(account && guest ? "auth" : "home")
   const [store, render] = useState<Store>(() => read(id, today))
   const current = useRef(store)
+  const unsaved = useRef(false)
   const [error, warn] = useState(""),
     [offline, setOffline] = useState(false),
     [result, show] = useState(""),
@@ -81,8 +82,10 @@ function Session({ user: { id, email }, account }: { user: Identity; account: bo
       render(next)
       try {
         save(id, next)
+        unsaved.current = false
         warn("")
       } catch {
+        unsaved.current = true
         warn("Локальное сохранение недоступно. Освободите место и не закрывайте страницу.")
       }
     },
@@ -99,12 +102,15 @@ function Session({ user: { id, email }, account }: { user: Identity; account: bo
     window.scrollTo(0, 0)
   }
   useEffect(() => {
+    function retrySave() {
+      if (document.visibilityState === "hidden" && unsaved.current) commit(current.current)
+    }
     let busy = false,
       stopped = false
     function reload(e: StorageEvent) {
       if (e.key === "ironix-v1:" + id && e.newValue) {
         const fresh = decodeSnapshot(e.newValue, id)
-        if (!fresh) return
+        if (!fresh || unsaved.current) return
         current.current = fresh
         render(fresh)
       }
@@ -131,12 +137,14 @@ function Session({ user: { id, email }, account }: { user: Identity; account: bo
       if (current.current.pending.length || !current.current.synced || guest) void refresh()
       else day(iso())
     }, 30000)
+    document.addEventListener("visibilitychange", retrySave)
     window.addEventListener("storage", reload)
     window.addEventListener("online", refresh)
     window.addEventListener("focus", refresh)
     return () => {
       stopped = true
       clearInterval(timer)
+      document.removeEventListener("visibilitychange", retrySave)
       window.removeEventListener("storage", reload)
       window.removeEventListener("online", refresh)
       window.removeEventListener("focus", refresh)

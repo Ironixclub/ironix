@@ -1,3 +1,4 @@
+import { validRecord } from "../../../lib/validation"
 import { createClient } from "@supabase/supabase-js"
 import { z } from "zod"
 
@@ -30,6 +31,8 @@ export async function POST(req: Request) {
   const body = requestSchema.safeParse(await req.json().catch(() => null))
   if (!body.success) return new Response(null, { status: 400 })
   if (user.id !== body.data.owner) return new Response(null, { status: 403 })
+  if (body.data.rows.some((row) => !validRecord(row.key, row.payload)))
+    return new Response(null, { status: 400 })
   const table = () => api.from("athlete_records")
   if (body.data.rows.length) {
     const { error } = await table().upsert(
