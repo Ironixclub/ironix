@@ -1,10 +1,11 @@
 // Cache only the public shell and same-origin static files. No user data or Auth responses.
-const CACHE = "ironix-shell-1"
+const CACHE = "ironix-shell-2"
 const paths = [
   "/",
   "/account",
   "/brand/ironix-logo.svg",
   "/gear.webp",
+  "/movements.webp",
   "/workout.webp",
   "/favicon.svg",
   "/manifest.webmanifest",
@@ -17,7 +18,16 @@ self.addEventListener("install", (event) =>
       .then(() => self.skipWaiting()),
   ),
 )
-self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()))
+self.addEventListener("activate", (event) =>
+  event.waitUntil(
+    (async () => {
+      await self.clients.claim()
+      for (const key of await caches.keys()) {
+        if (key.startsWith("ironix-shell-") && key !== CACHE) await caches.delete(key)
+      }
+    })(),
+  ),
+)
 function asset(url) {
   const u = new URL(url)
   return (

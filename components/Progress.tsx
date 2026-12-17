@@ -17,7 +17,18 @@ import {
   type Approval,
   type Plan,
 } from "@/lib/model"
-import { achievements, last, peak, recommend, records, total } from "@/lib/training"
+import {
+  weightLabel,
+  correctSet,
+  totals,
+  validEntry,
+  achievements,
+  last,
+  peak,
+  recommend,
+  records,
+  total,
+} from "@/lib/training"
 import { isPaused } from "@/lib/program"
 import { Modal } from "./Shared"
 import type { HomeProps } from "./Home"
@@ -63,7 +74,8 @@ function Suggestion({
           .map((s) => s.kg + " кг × " + s.reps)
           .join(" / ")}
       </small>
-      <p>{tip.reason}</p>
+      {m.perDumbbell && <small>Вес одной гантели</small>}
+      {(!w.calibration || m.pain) && <p>{tip.reason}</p>}
       {kg !== undefined &&
         last(data.history, m.id)?.id === w.id &&
         (accepted ? (
@@ -100,6 +112,8 @@ export function Report({
   plans,
   today,
   approve,
+  correct,
+  openPlan,
   back,
 }: {
   data: Data
@@ -107,8 +121,11 @@ export function Report({
   plans: Plan[]
   today: string
   approve: (a: Approval) => void
+  correct: (w: Workout) => void
+  openPlan: () => void
   back: () => void
 }) {
+  const [editing, edit] = useState(false)
   const t = total(w),
     best = records(w, data.history),
     prev = data.history.find(
@@ -154,6 +171,11 @@ export function Report({
             ["Повторения", t.reps],
           ]}
         />
+        {w.calibration && (
+          <button className="primary" onClick={openPlan}>
+            Открыть личный план
+          </button>
+        )}
         {prev && (
           <p>
             Объём к аналогичной тренировке {dateLabel(prev.date)} · {diff > 0 ? "+" : ""}
@@ -172,16 +194,122 @@ export function Report({
           </p>
         )}
       </section>
+      {w.calibration && (
+        <section className="stack panel content">
+          <h2>Как составлен ваш план</h2>
+          <p>
+            Вес и повторения из отмеченных подходов станут стартовыми для тех же упражнений. При боли
+            вес не переносится. Для новых упражнений вес укажите сами.
+          </p>
+          <p>
+            Цель, опыт, расписание, тип тренировки и оборудование определяют выбор и порядок упражнений.
+            Исключённые группы пропускаем.
+          </p>
+        </section>
+      )}
       <section className="panel content">
-        <h2>На следующую тренировку</h2>
+        <div className="between wrap">
+          <h2>Подходы и нагрузка</h2>
+          <button className="chip" onClick={() => edit(true)}>
+            Исправить подходы
+          </button>
+        </div>
         {w.items.map((m) => (
           <Suggestion key={m.id} {...{ data, w, m, approve }} />
         ))}
       </section>
-      <button className="primary" onClick={back}>
-        Готово
-      </button>
+      {editing && <Correction w={w} close={() => edit(false)} correct={correct} />}
+      {!w.calibration && (
+        <button className="primary" onClick={back}>
+          Готово
+        </button>
+      )}
     </div>
+  )
+}
+function Correction({
+  w,
+  close,
+  correct,
+}: {
+  w: Workout
+  close: () => void
+  correct: (w: Workout) => void
+}) {
+  const [source] = useState(w)
+  const [copy, set] = useState(w)
+  const conflict = JSON.stringify(source) !== JSON.stringify(w)
+  const invalid = copy.items.some((m) =>
+    m.sets.some(
+      (s, i) => s.done && !validEntry(m, s) && s !== source.items.find((x) => x.id === m.id)?.sets[i],
+    ),
+  )
+  return (
+    <Modal title="Исправить подходы" close={close}>
+      <small>
+        Вес и повторы изменят объём и рекорды. Для изменённых упражнений сбросятся подтверждения техники
+        и прибавки.
+      </small>
+      {copy.items.map((m) => (
+        <div key={m.id}>
+          <b>{exercise(m.id).name}</b>
+          {m.sets.map(
+            (s, i) =>
+              s.done && (
+                <div className="correction" key={i}>
+                  <span>{i + 1}</span>
+                  {(["kg", "reps"] as const).map((k) => (
+                    <label key={k}>
+                      {k === "kg" ? weightLabel(m) : "Повторения"}
+                      <input
+                        inputMode={k === "kg" ? "decimal" : "numeric"}
+                        value={s[k]}
+                        maxLength={k === "kg" ? 8 : 3}
+                        onChange={(e) =>
+                          set({
+                            ...copy,
+                            items: copy.items.map((x) =>
+                              x !== m
+                                ? x
+                                : {
+                                    ...x,
+                                    sets: x.sets.map((a) =>
+                                      a === s ? { ...s, [k]: e.target.value } : a,
+                                    ),
+                                  },
+                            ),
+                          })
+                        }
+                      />
+                    </label>
+                  ))}
+                </div>
+              ),
+          )}
+        </div>
+      ))}
+      {invalid && (
+        <p role="alert">
+          Укажите вес до 1500 кг и от 1 до 999 повторений. Ноль допустим для своего веса.
+        </p>
+      )}
+      {conflict && <p role="alert">Запись изменилась на другом устройстве. Откройте её снова.</p>}
+      <button
+        className="primary"
+        disabled={invalid || conflict}
+        onClick={() => {
+          let result = w
+          for (const m of copy.items)
+            m.sets.forEach((s, i) => {
+              if (s.done) result = correctSet(result, m.id, i, s.kg, s.reps)
+            })
+          if (result !== w) correct(result)
+          close()
+        }}
+      >
+        Сохранить изменения
+      </button>
+    </Modal>
   )
 }
 function Chart({ points, unit }: { points: { date: string; v: number }[]; unit: string }) {
@@ -202,7 +330,7 @@ function Chart({ points, unit }: { points: { date: string; v: number }[]; unit: 
         </b>
         <small>{dateLabel(pos.date)}</small>
       </div>
-      <svg viewBox="0 0 320 112" role="img" aria-label="Динамика показателя">
+      <svg viewBox="0 0 320 112" role="group" aria-label="Динамика показателя">
         {[12, 55, 98].map((y) => (
           <path key={y} d={"M10 " + y + "h300"} stroke="#444" strokeDasharray="3 4" />
         ))}
@@ -213,7 +341,19 @@ function Chart({ points, unit }: { points: { date: string; v: number }[]; unit: 
           fill="none"
         />
         {coords.map(([cx, cy], i) => (
-          <g key={i} onClick={() => set(i)}>
+          <g
+            key={i}
+            role="button"
+            aria-label={dateLabel(points[i].date) + " · " + points[i].v + " " + unit}
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault()
+                set(i)
+              }
+            }}
+            onClick={() => set(i)}
+          >
             <circle cx={cx} cy={cy} r={points[i] === pos ? 5 : 3} fill="#efdfca" />
             <circle cx={cx} cy={cy} r={11} fill="transparent">
               <title>
@@ -240,6 +380,17 @@ export function Progress({
   measure,
 }: Pick<HomeProps, "data" | "today" | "report"> & { measure: (m: Measurement) => void }) {
   const { history, measurements } = data
+  const [period, range] = useState(0)
+  const [search, find] = useState("")
+  const recent = history.filter((w) => w.date <= today && (!period || w.date >= add(today, 1 - period)))
+  const aggregate = totals(recent)
+  const matches = recent.filter((w) =>
+    [w.title, dateLabel(w.date), ...w.items.map((m) => exercise(m.id).name)]
+      .join(" ")
+      .toLowerCase()
+      .replaceAll("ё", "е")
+      .includes(search.trim().toLowerCase().replaceAll("ё", "е")),
+  )
   const [month, setMonth] = useState(today.slice(0, 7) + "-01"),
     [field, pick] = useState<Field>("weight"),
     [show, open] = useState(false),
@@ -248,17 +399,36 @@ export function Progress({
     shift = (n: number) => iso(new Date(d.getFullYear(), d.getMonth() + n, 1)),
     days = local(add(shift(1), -1)).getDate()
   const [isEmpty, setEmpty] = useState(false)
-  const week = history.filter((w) => w.date >= monday(today)),
+  const week = history.filter((w) => w.date >= monday(today) && w.date <= today),
     monthly = history.filter((w) => w.date >= month && w.date < shift(1))
   const ids = [...new Set(history.flatMap((w) => w.items.map((m) => m.id)))],
     pr = [...new Set(achievements(history).map((x) => x.m.id))]
-  const points = history
-    .filter((w) => !mode || w.items.some((m) => m.id === mode))
+  const points = recent
+    .filter((w) => !mode || w.items.some((m) => m.id === mode && m.sets.some((s) => s.done)))
     .map((w) => ({ date: w.date, v: mode ? peak(w, mode) : total(w).volume }))
     .reverse()
   return (
     <div className="stack">
-      <h1>Прогресс</h1>
+      <div className="between wrap">
+        <h1>Прогресс</h1>
+        <div className="switcher periods">
+          {[7, 30, 0].map((n) => (
+            <button key={n} aria-pressed={n === period} onClick={() => range(n)}>
+              {n ? n + " дней" : "Всё время"}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="summaryStats panel">
+        <Numbers
+          values={[
+            ["Тренировки", recent.length],
+            ["Объём", fmt(aggregate.volume) + " кг"],
+            ["Подходы", aggregate.sets],
+            ["Повторения", fmt(aggregate.reps)],
+          ]}
+        />
+      </div>
       <div className="twocol">
         <section className="panel content stack">
           <div className="between">
@@ -318,28 +488,45 @@ export function Progress({
               </option>
             ))}
           </select>
-          <Chart points={points} key={mode} unit="кг" />
-          <small>Объём — сумма внешнего веса × повторения. Масса тела не учитывается.</small>
+          <Chart points={points} key={mode + period} unit="кг" />
+          <small>
+            Объём — записанный вес × повторения. Для пары гантелей учитываем вес одной без удвоения.
+            Старые записи не пересчитываем.
+          </small>
         </section>
         <section className="panel content">
           <h2>История</h2>
-          {history.length ? (
-            history.map((w) => (
+          <input
+            className="historyQuery"
+            aria-label="Поиск по истории"
+            type="search"
+            placeholder="Упражнение, дата или тренировка"
+            value={search}
+            onChange={(e) => find(e.target.value)}
+          />
+          {matches.length ? (
+            matches.map((w) => (
               <button key={w.id} className="item" onClick={() => report(w)}>
                 <CalendarDays />
                 <span className="grow">
                   <b>{w.title}</b>
                   <small>
-                    {dateLabel(w.date)} · {clock(total(w).ms)} · {fmt(total(w).volume)} кг
+                    {dateLabel(w.date)} {w.date.slice(0, 4)} · {clock(total(w).ms)} ·{" "}
+                    {fmt(total(w).volume)} кг
                   </small>
                 </span>
                 <ChevronRight />
               </button>
             ))
           ) : (
-            <p className="mt-4">Завершите первую тренировку, чтобы увидеть результаты.</p>
+            <p className="mt-4">
+              {history.length
+                ? "Нет записей за этот период с такими условиями."
+                : "Завершите первую тренировку, чтобы увидеть результаты."}
+            </p>
           )}
           <h2 className="mt-6">Личные рекорды</h2>
+          <small>За всё время</small>
           {pr.length ? (
             pr.map((id) => (
               <div className="item" key={id}>
@@ -408,8 +595,8 @@ export function Progress({
                   type="number"
                   inputMode="decimal"
                   step="0.1"
-                  min={1}
-                  max={500}
+                  min={k === "weight" ? 20 : 1}
+                  max={k === "weight" ? 400 : 500}
                   defaultValue={measurements.find((m) => m.date === today)?.[k]}
                 />
               </label>

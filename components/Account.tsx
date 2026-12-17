@@ -1,7 +1,8 @@
 import { useState } from "react"
 import { ArrowLeft, LogIn, LogOut, Pause, Play, Settings2, UserRound } from "lucide-react"
 import { exercise, goals, levels } from "@/lib/catalog"
-import { weekDays, type Data } from "@/lib/model"
+import { streak } from "@/lib/program"
+import { iso, weekDays, type Data } from "@/lib/model"
 import { cloud } from "@/lib/storage"
 import type { Screen } from "./Home"
 
@@ -10,10 +11,11 @@ export function Auth({ back }: { back: () => void }) {
     [busy, set] = useState(false),
     [message, show] = useState("")
   return (
-    <section className="panel content stack narrow">
+    <section className="panel content stack narrow access">
       <button className="link self-start" onClick={back}>
         <ArrowLeft />В гостевой режим
       </button>
+      <div className="accessPhoto" />
       <h1>{signup ? "Регистрация" : "Вход"}</h1>
       {cloud ? (
         <form
@@ -50,6 +52,22 @@ export function Auth({ back }: { back: () => void }) {
             }
           }}
         >
+          <div className="switcher">
+            {["Вход", "Регистрация"].map((name, i) => (
+              <button
+                type="button"
+                key={name}
+                disabled={busy}
+                aria-pressed={signup === !!i}
+                onClick={() => {
+                  show("")
+                  toggle(!!i)
+                }}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
           <label>
             Электронная почта
             <input name="email" type="email" autoComplete="email" required />
@@ -69,22 +87,13 @@ export function Auth({ back }: { back: () => void }) {
           <button className="primary" disabled={busy}>
             {signup ? "Создать аккаунт" : "Войти"}
           </button>
-          <button
-            type="button"
-            className="link mx-auto"
-            onClick={() => {
-              show("")
-              toggle(!signup)
-            }}
-          >
-            {signup ? "Уже есть аккаунт? Войти" : "Зарегистрироваться"}
-          </button>
+
           <small>Гостевые данные останутся отдельно на этом устройстве.</small>
         </form>
       ) : (
         <p>
-          Для входа и регистрации требуется подключение Supabase. Пока доступен локальный гостевой
-          режим.
+          Вход и регистрация пока недоступны. Продолжайте тренироваться в гостевом режиме. Записи
+          останутся в этом браузере.
         </p>
       )}
     </section>
@@ -111,9 +120,9 @@ export function ProfilePage({
     p = s?.profile,
     paused = s?.pauses.some((a) => !a.to)
   return (
-    <div className="narrow stack">
+    <div className="profileGrid">
       <h1>Профиль</h1>
-      <section className="panel content stack">
+      <section className="panel content stack identity">
         <div className="row">
           <span className="avatar">{p?.name ? p.name[0].toUpperCase() : <UserRound />}</span>
           <div>
@@ -121,11 +130,22 @@ export function ProfilePage({
             <small>{email || "Локальный гостевой режим"}</small>
           </div>
         </div>
+        <div className="numbers">
+          <div>
+            <strong>{data.history.length}</strong>
+            <small>Тренировок</small>
+          </div>
+          <div>
+            <strong>{streak(data, iso())}</strong>
+            <small>Серия по плану</small>
+          </div>
+        </div>
         {email ? (
           <p>{status}</p>
         ) : (
           <p>Данные хранятся только в этом браузере. При очистке данных сайта они будут удалены.</p>
         )}
+        {p?.elbow && <small>Локоть отмечен в профиле. Отметка не меняет план и нагрузку.</small>}
         <button className="primary" onClick={() => go("setup")}>
           <Settings2 />
           {p?.name ? "Изменить профиль и план" : "Настроить профиль"}
@@ -165,6 +185,9 @@ export function ProfilePage({
           <p>
             {weekDays.filter((_, i) => p.days.includes(i)).join(", ")} · {p.minutes} мин
           </p>
+          <button className="link self-start" onClick={() => go("plan")}>
+            Расписание на 4 недели →
+          </button>
           <button className="secondary" onClick={pause}>
             {paused ? (
               <>

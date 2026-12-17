@@ -21,7 +21,11 @@ test("migration, retry and separation between two athletes", async () => {
  grant usage on schema auth to authenticated;
  `)
     await db.exec(await readFile("supabase/migrations/001_ironix.sql", "utf-8"))
+    const c = "00000000-0000-4000-8000-000000000003"
+    await db.query("insert into auth.users values ($1)", [c])
+    await db.exec(await readFile("supabase/migrations/002_club_connections.sql", "utf-8"))
     await db.exec("set role anon")
+    await assert.rejects(db.query("select * from club_connections"), /permission denied/)
     await assert.rejects(db.query("select * from athlete_records"), /permission denied/)
     await db.exec("set role authenticated")
     await db.exec("set request.jwt.claim.sub = '" + a + "'")
@@ -39,6 +43,17 @@ test("migration, retry and separation between two athletes", async () => {
     assert.equal((await db.query("update athlete_records set payload='{}' returning *")).rows.length, 0)
     await db.exec(write)
     assert.equal((await db.query("select * from athlete_records")).rows.length, 1)
+    await db.query("insert into club_connections(recipient) values ($1)", [a])
+    const accept = "update club_connections set accepted=true returning *"
+    assert.equal((await db.query(accept)).rows.length, 0)
+    await assert.rejects(db.query("update club_connections set recipient=$1", [c]), /permission denied/)
+    await db.exec("set request.jwt.claim.sub = '" + c + "'")
+    assert.equal((await db.query("select * from club_connections")).rows.length, 0)
+    assert.equal((await db.query("delete from club_connections returning *")).rows.length, 0)
+    await db.exec("set request.jwt.claim.sub = '" + a + "'")
+    assert.equal((await db.query(accept)).rows.length, 1)
+    assert.equal((await db.query("select * from athlete_records where owner=$1", [b])).rows.length, 0)
+    assert.equal((await db.query("delete from club_connections returning *")).rows.length, 1)
   } finally {
     await db.close()
   }

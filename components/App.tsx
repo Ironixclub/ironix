@@ -1,6 +1,14 @@
 "use client"
 import { useEffect, useRef, useState, useCallback, useMemo } from "react"
-import { House, Dumbbell, BookOpen, ChartNoAxesCombined, UserRound, ChevronDown } from "lucide-react"
+import {
+  House,
+  Dumbbell,
+  BookOpen,
+  ChartNoAxesCombined,
+  UserRound,
+  ChevronDown,
+  Flame,
+} from "lucide-react"
 import {
   add,
   iso,
@@ -12,7 +20,7 @@ import {
   type Profile,
 } from "@/lib/model"
 import { cloud, decodeSnapshot, read, save, sync, update, type Store } from "@/lib/storage"
-import { generate, scheduled } from "@/lib/program"
+import { generate, scheduled, streak } from "@/lib/program"
 import { createWorkout } from "@/lib/training"
 import { Home, Plans, type Screen } from "./Home"
 import { Library } from "./Shared"
@@ -62,6 +70,7 @@ function Session({ user: { id, email }, account }: { user: Identity; account: bo
   const [screen, setScreen] = useState<Screen>(account && guest ? "auth" : "home")
   const [store, render] = useState<Store>(() => read(id, today))
   const current = useRef(store)
+  const unsaved = useRef(false)
   const [error, warn] = useState(""),
     [offline, setOffline] = useState(false),
     [result, show] = useState(""),
@@ -73,8 +82,10 @@ function Session({ user: { id, email }, account }: { user: Identity; account: bo
       render(next)
       try {
         save(id, next)
+        unsaved.current = false
         warn("")
       } catch {
+        unsaved.current = true
         warn("Локальное сохранение недоступно. Освободите место и не закрывайте страницу.")
       }
     },
@@ -91,12 +102,15 @@ function Session({ user: { id, email }, account }: { user: Identity; account: bo
     window.scrollTo(0, 0)
   }
   useEffect(() => {
+    function retrySave() {
+      if (document.visibilityState === "hidden" && unsaved.current) commit(current.current)
+    }
     let busy = false,
       stopped = false
     function reload(e: StorageEvent) {
       if (e.key === "ironix-v1:" + id && e.newValue) {
         const fresh = decodeSnapshot(e.newValue, id)
-        if (!fresh) return
+        if (!fresh || unsaved.current) return
         current.current = fresh
         render(fresh)
       }
@@ -123,12 +137,14 @@ function Session({ user: { id, email }, account }: { user: Identity; account: bo
       if (current.current.pending.length || !current.current.synced || guest) void refresh()
       else day(iso())
     }, 30000)
+    document.addEventListener("visibilitychange", retrySave)
     window.addEventListener("storage", reload)
     window.addEventListener("online", refresh)
     window.addEventListener("focus", refresh)
     return () => {
       stopped = true
       clearInterval(timer)
+      document.removeEventListener("visibilitychange", retrySave)
       window.removeEventListener("storage", reload)
       window.removeEventListener("online", refresh)
       window.removeEventListener("focus", refresh)
@@ -137,6 +153,10 @@ function Session({ user: { id, email }, account }: { user: Identity; account: bo
   const profile = data.settings?.profile
   const plans = useMemo(() => generate(profile ?? starter(today), today, data), [data, profile, today])
   function start(plan?: Plan) {
+    if (!draft && data.settings?.needsCalibration && !plan?.calibration) {
+      go("home")
+      return
+    }
     if (!draft) change({ draft: createWorkout(data, today, plan) })
     go("active")
   }
@@ -155,7 +175,18 @@ function Session({ user: { id, email }, account }: { user: Identity; account: bo
     }
     change({
       draft: undefined,
-      data: { ...data, history: [w, ...data.history.filter((x) => x.id !== w.id)] },
+      data: {
+        ...data,
+        settings:
+          w.calibration && data.settings
+            ? {
+                ...data.settings,
+                needsCalibration: false,
+                profile: { ...data.settings.profile, start: add(today, 1) },
+              }
+            : data.settings,
+        history: [w, ...data.history.filter((x) => x.id !== w.id)],
+      },
     })
     report(w)
   }
@@ -174,7 +205,13 @@ function Session({ user: { id, email }, account }: { user: Identity; account: bo
     const s = data.settings,
       archive = s ? [...s.archive, ...scheduled(s.profile, s.profile.start, add(today, -1))] : []
     patch({
-      settings: { profile: p, blocked: s?.blocked, archive, pauses: s?.pauses ?? [] },
+      settings: {
+        profile: p,
+        needsCalibration: !profile?.name || s?.needsCalibration,
+        blocked: s?.blocked,
+        archive,
+        pauses: s?.pauses ?? [],
+      },
       measurements:
         !profile?.name || p.weight !== profile.weight
           ? measure({
@@ -218,26 +255,51 @@ function Session({ user: { id, email }, account }: { user: Identity; account: bo
       : "Синхронизировано"
   return (
     <>
-      <header>
+      <header
+        className={
+          view === "active"
+            ? "sessionHeader"
+            : view === "setup" || view === "loading"
+              ? "simpleHeader"
+              : "appHeader"
+        }
+      >
         <div className="shell top">
           <button onClick={() => go("home")}>
             <img className="logo" src="/brand/ironix-logo.svg" alt="IRONIX" />
           </button>
           {view !== "active" && view !== "setup" && view !== "loading" && (
-            <nav>
+            <nav aria-label="Разделы">
               {routes.map(([key, label, Icon]) => (
-                <button key={key} className={key === view ? "chosen" : ""} onClick={() => go(key)}>
+                <button
+                  key={key}
+                  aria-current={
+                    key === view || (view === "report" && key === "progress") ? "page" : undefined
+                  }
+                  className={key === view || (view === "report" && key === "progress") ? "chosen" : ""}
+                  onClick={() => go(key)}
+                >
                   <Icon />
-                  {label}
+                  <span>{label}</span>
                 </button>
               ))}
             </nav>
+          )}
+          {profile && !data.settings?.needsCalibration && !!profile.name && view === "home" && (
+            <button
+              className="chain"
+              onClick={() => go("profile")}
+              aria-label={"Серия тренировок · " + streak(data, today)}
+            >
+              <Flame />
+              {streak(data, today)}
+            </button>
           )}
           <button className="account" aria-label="Открыть профиль" onClick={() => go("profile")}>
             <span className="avatar">
               {profile?.name ? profile.name[0].toUpperCase() : <UserRound />}
             </span>
-            <span>{guest ? "Гость" : profile?.name || "Профиль"}</span>
+            <span>{profile?.name || (guest ? "Гость" : "Профиль")}</span>
             <ChevronDown />
           </button>
         </div>
@@ -251,7 +313,7 @@ function Session({ user: { id, email }, account }: { user: Identity; account: bo
           </p>
         )}
         {offline && view !== "loading" && <small className="mb-4">{status}</small>}
-        {draft && view !== "active" && view !== "home" && (
+        {draft && view !== "active" && view !== "home" && view !== "setup" && view !== "plan" && (
           <button className="secondary w-full mb-5" onClick={() => go("active")}>
             Продолжить · {draft.title}
           </button>
@@ -267,14 +329,13 @@ function Session({ user: { id, email }, account }: { user: Identity; account: bo
               )}
             </p>
           )}
-          {view === "home" && <Home {...props} />}
-          {view === "plan" && <Plans {...props} />}
+          {view === "home" && <Home key={today} {...props} />}
+          {view === "plan" &&
+            (data.settings?.needsCalibration ? <Home {...props} /> : <Plans {...props} />)}
           {view === "library" && (
-            <div className="stack narrow">
+            <div className="stack">
               <h1>Упражнения</h1>
-              <section className="panel content">
-                <Library data={data} />
-              </section>
+              <Library data={data} />
             </div>
           )}
           {view === "profile" && (
@@ -293,7 +354,13 @@ function Session({ user: { id, email }, account }: { user: Identity; account: bo
           )}
           {view === "auth" && <Auth back={() => go("home")} />}
           {view === "setup" && (
-            <Setup profile={profile} today={today} save={setup} cancel={() => go("profile")} />
+            <Setup
+              data={data}
+              profile={profile}
+              today={today}
+              save={setup}
+              cancel={() => go("profile")}
+            />
           )}
           {view === "active" && draft && (
             <Active w={draft} data={data} save={saveDraft} finish={finish} back={() => go("home")} />
@@ -316,6 +383,10 @@ function Session({ user: { id, email }, account }: { user: Identity; account: bo
             <Report
               {...props}
               w={w}
+              openPlan={() => go("plan")}
+              correct={(updated) =>
+                patch({ history: data.history.map((x) => (x.id === updated.id ? updated : x)) })
+              }
               approve={(a) =>
                 patch({ approvals: [a, ...data.approvals.filter((x) => x.exercise !== a.exercise)] })
               }

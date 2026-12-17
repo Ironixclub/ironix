@@ -28,9 +28,9 @@ import {
   type Data,
   type Workout,
 } from "@/lib/model"
-import { isPaused, streak } from "@/lib/program"
+import { calibration, isPaused, streak } from "@/lib/program"
 import { exercise, muscles, type Muscle } from "@/lib/catalog"
-import { total, achievements as milestones, last } from "@/lib/training"
+import { totals, total, achievements as milestones, last } from "@/lib/training"
 import { Body } from "./Body"
 import { Details, ExRow, Modal } from "./Shared"
 export type Screen =
@@ -55,12 +55,7 @@ function groupNames(groups: Muscle[]) {
 }
 function Week({ data, today, go }: Pick<HomeProps, "data" | "today" | "go">) {
   const workouts = data.history.filter((w) => w.date >= monday(today) && w.date <= today)
-  const sum = workouts
-    .map(total)
-    .reduce(
-      (acc, t) => ({ ms: acc.ms + t.ms, sets: acc.sets + t.sets, volume: acc.volume + t.volume }),
-      { ms: 0, sets: 0, volume: 0 },
-    )
+  const sum = totals(workouts)
   const goal = data.settings!.profile.days.length,
     n = workouts.length,
     chain = streak(data, today)
@@ -83,7 +78,7 @@ function Week({ data, today, go }: Pick<HomeProps, "data" | "today" | "go">) {
               stroke="#d6c9b7"
               pathLength="100"
               strokeDasharray={Math.min(100, (n / goal) * 100) + " 100"}
-              strokeLinecap="round"
+              strokeLinecap={n ? "round" : "butt"}
             />
           </svg>
           <div>
@@ -127,15 +122,140 @@ function Week({ data, today, go }: Pick<HomeProps, "data" | "today" | "go">) {
   )
 }
 export function Home(props: HomeProps) {
+  if ((!props.data.settings!.profile.name && !props.draft) || props.data.settings?.needsCalibration)
+    return <FirstSession {...props} />
+  return <Dashboard {...props} />
+}
+
+function FirstSession({ data, today, plans, draft, start, go }: HomeProps) {
+  const p = data.settings!.profile
+  const ready = !!p.name
+  const session = calibration(p, today, data)
+  const demo = plans.find((d) => d.ids.length && d.date >= today) ?? plans.find((d) => d.ids.length)
+  const paused = isPaused(data.settings, today)
+  const continuing = !!draft?.calibration
+  const canStart = !!draft || (!paused && session.ids.length > 0)
+  const [detail, show] = useState("")
+  const ids = continuing ? draft.items.map((m) => m.id) : session.ids
+  return (
+    <div className="firstSession">
+      <div className="welcome">
+        <div>
+          <div className="date">{dateLabel(today, true)}</div>
+          <h1>{ready ? "Привет, " + p.name + "!" : "Мой план"}</h1>
+        </div>
+      </div>
+      <div className="introLayout">
+        <article className="introCard panel">
+          <div className="kicker">
+            {ready ? "02 / 03" : "01 / 03"} <span /> {ready ? "Стартовые веса" : "Первый шаг"}
+          </div>
+          <h2>{ready ? "Калибровочная тренировка" : "План под ваш ритм"}</h2>
+          <p>
+            {!ready
+              ? "Выберите цель, дни занятий и оборудование. Остальное подберём по вашим ответам."
+              : draft && !continuing
+                ? "У вас есть другое занятие. Завершите его или отмените черновик, чтобы перейти к калибровке."
+                : !canStart
+                  ? paused
+                    ? "План на паузе. Возобновите его в профиле."
+                    : "Нет подходящих упражнений. Проверьте оборудование и ограничения."
+                  : "Запишите комфортный вес и повторения. Проверять максимум не нужно. При боли остановитесь."}
+          </p>
+          {ready && canStart && (!draft || continuing) && (
+            <div className="facts">
+              <span>
+                <Dumbbell />
+                {countExercises(ids.length)}
+              </span>
+              <i />
+              <span>
+                <Clock3 />
+                {continuing ? total(draft).sets + " подх. готово" : "≈ " + session.minutes + " мин"}
+              </span>
+            </div>
+          )}
+          <button
+            className="primary"
+            onClick={() =>
+              !ready
+                ? go("setup")
+                : draft
+                  ? go("active")
+                  : canStart
+                    ? start(session)
+                    : go(paused ? "profile" : "setup")
+            }
+          >
+            {ready && canStart ? <Play fill="currentColor" /> : <Settings2 />}
+            {!ready
+              ? "Настроить план"
+              : draft
+                ? continuing
+                  ? "Продолжить"
+                  : "Продолжить · " + draft.title
+                : canStart
+                  ? "Начать калибровку"
+                  : paused
+                    ? "Открыть профиль"
+                    : "Изменить настройки"}
+          </button>
+        </article>
+        <section className="introList">
+          {ready ? (
+            <>
+              <div className="between">
+                <h2>Упражнения</h2>
+                <button className="link" onClick={() => go("setup")}>
+                  Изменить план
+                </button>
+              </div>
+              {ids.map((id) => (
+                <ExRow id={id} key={id} click={() => show(id)} />
+              ))}
+              <small>После калибровки откроется личный план на четыре недели.</small>
+            </>
+          ) : (
+            <>
+              <h2>Как это работает</h2>
+              {["Настройка плана", "Калибровочная тренировка", "Личный план на 4 недели"].map(
+                (v, i) => (
+                  <div className="introStep" key={v}>
+                    <span>0{i + 1}</span>
+                    {v}
+                  </div>
+                ),
+              )}
+              {demo && !paused && (
+                <button
+                  className="link mt-3"
+                  onClick={() => start({ ...demo, title: "Демо · " + demo.title })}
+                >
+                  Демо · {demo.title}
+                  <ChevronRight />
+                </button>
+              )}
+            </>
+          )}
+        </section>
+      </div>
+      {detail && <Details id={detail} data={data} close={() => show("")} />}
+    </div>
+  )
+}
+function Dashboard(props: HomeProps) {
   const { today, plans, data, draft, go, start, report } = props
   const [selected, select] = useState(today),
     [popup, open] = useState(""),
-    [detail, show] = useState("")
+    [detail, show] = useState(""),
+    [region, highlight] = useState<Muscle | "">("")
   const p = data.settings!.profile
   const day = plans.find((s) => s.date === selected),
     paused = isPaused(data.settings, selected)
   const plan = paused ? undefined : day
-  const done = data.history.find((w) => w.planned === selected)
+  const done =
+    data.history.find((w) => w.planned === selected) ??
+    data.history.find((w) => w.date === selected && !plan)
   const running = draft && selected === today
   const ids = running
     ? draft.items.map((m) => m.id)
@@ -149,22 +269,37 @@ export function Home(props: HomeProps) {
   const title = running
     ? draft.title
     : done
-      ? "Выполнено"
+      ? done.title
       : paused
         ? "План на паузе"
         : available
           ? plan.title
           : "День отдыха"
+  const next = plans.find(
+    (x) =>
+      x.date > selected &&
+      x.date >= today &&
+      x.ids.length &&
+      !isPaused(data.settings, x.date) &&
+      !data.history.some((w) => w.planned === x.date),
+  )
   const achievements = milestones(data.history).slice(0, 3)
   return (
     <>
       <div className="welcome">
         <div>
-          <div className="date">{dateLabel(today, true)}</div>
-          <h1>Привет, {p.name || "атлет"}!</h1>
+          <div className="date">{dateLabel(selected, true)}</div>
+          <h1>{p.name ? "Привет, " + p.name + "!" : "Мой план"}</h1>
         </div>
         <div className="calendar">
-          <button aria-label="Предыдущая неделя" onClick={() => select(add(selected, -7))}>
+          <button
+            disabled={first <= monday(plans[0].date)}
+            aria-label="Предыдущая неделя"
+            onClick={() => {
+              select(add(selected, -7))
+              highlight("")
+            }}
+          >
             <ChevronLeft />
           </button>
           {weekDays.map((name, i) => {
@@ -177,7 +312,10 @@ export function Home(props: HomeProps) {
                 aria-label={dateLabel(d)}
                 aria-pressed={selected === d}
                 className={"day " + (selected === d ? "selected" : "")}
-                onClick={() => select(d)}
+                onClick={() => {
+                  select(d)
+                  highlight("")
+                }}
               >
                 <span>{name}</span>
                 <b>{local(d).getDate()}</b>
@@ -185,11 +323,24 @@ export function Home(props: HomeProps) {
               </button>
             )
           })}
-          <button aria-label="Следующая неделя" onClick={() => select(add(selected, 7))}>
+          <button
+            disabled={first >= monday(plans.at(-1)!.date)}
+            aria-label="Следующая неделя"
+            onClick={() => {
+              select(add(selected, 7))
+              highlight("")
+            }}
+          >
             <ChevronRight />
           </button>
         </div>
       </div>
+      {draft && !running && (
+        <button className="secondary mb-4 w-full" onClick={() => go("active")}>
+          <Play />
+          Продолжить · {draft.title}
+        </button>
+      )}
       <div className="dashboard">
         <article className="hero panel">
           <div className="between">
@@ -198,7 +349,7 @@ export function Home(props: HomeProps) {
               {running
                 ? "Идёт тренировка"
                 : done
-                  ? "Тренировка завершена"
+                  ? "Завершено · " + dateLabel(selected)
                   : now
                     ? "Сегодня по плану"
                     : dateLabel(selected, true)}
@@ -220,7 +371,9 @@ export function Home(props: HomeProps) {
                       ? "Нет подходящих упражнений"
                       : selected < p.start || selected > add(plans.at(-1)!.date, 6)
                         ? "За пределами текущего плана"
-                        : "Время на восстановление"}
+                        : next
+                          ? "Далее · " + dateLabel(next.date) + " · " + next.title
+                          : "Время на восстановление"}
             </p>
           </div>
           <div className="facts">
@@ -257,8 +410,19 @@ export function Home(props: HomeProps) {
               <button className="primary" onClick={() => go("profile")}>
                 Открыть профиль
               </button>
+            ) : !now && available && !draft ? (
+              <button className="primary" onClick={() => start(plan)}>
+                <Play fill="currentColor" />
+                Выполнить сегодня вне плана
+              </button>
             ) : !now ? (
-              <button className="primary" onClick={() => select(today)}>
+              <button
+                className="primary"
+                onClick={() => {
+                  select(today)
+                  highlight("")
+                }}
+              >
                 <CalendarDays />
                 На сегодня
               </button>
@@ -266,6 +430,17 @@ export function Home(props: HomeProps) {
               <button className="primary" onClick={() => start(available ? plan : undefined)}>
                 <Play fill="currentColor" />
                 {available ? "Начать тренировку" : "Свободная тренировка"}
+              </button>
+            )}
+            {!now && ((available && !draft) || done || paused) && (
+              <button
+                className="link"
+                onClick={() => {
+                  select(today)
+                  highlight("")
+                }}
+              >
+                Сегодня
               </button>
             )}
           </div>
@@ -281,17 +456,24 @@ export function Home(props: HomeProps) {
               Весь план <ChevronRight />
             </button>
           </div>
+          {region && (
+            <button className="chip on" onClick={() => highlight("")}>
+              {muscles[region]} · Сбросить
+            </button>
+          )}
           {ids.length ? (
-            ids.map((id) => (
-              <ExRow
-                key={id}
-                id={id}
-                target={
-                  (running ? draft : done)?.items.find((m) => m.id === id)?.target ?? plan?.target
-                }
-                click={() => show(id)}
-              />
-            ))
+            ids
+              .filter((id) => !region || exercise(id).main === region)
+              .map((id) => (
+                <ExRow
+                  key={id}
+                  id={id}
+                  target={
+                    (running ? draft : done)?.items.find((m) => m.id === id)?.target ?? plan?.target
+                  }
+                  click={() => show(id)}
+                />
+              ))
           ) : (
             <div className="empty">
               <CalendarDays />
@@ -315,10 +497,16 @@ export function Home(props: HomeProps) {
                   <Maximize2 />
                 </button>
               </div>
-              <Body selected={main} />
+              <Body
+                selected={region ? [region] : main}
+                toggle={(m) => {
+                  if (main.includes(m)) highlight(m === region ? "" : m)
+                  else open("body")
+                }}
+              />
               <div className="legend">
                 <i />
-                Основная нагрузка
+                {region ? muscles[region] : "Основная нагрузка"}
               </div>
             </section>
           )}
@@ -353,7 +541,21 @@ export function Home(props: HomeProps) {
           {popup === "body" ? (
             <>
               <Body selected={main} />
-              <p>{main.map((g) => muscles[g]).join(", ")}</p>
+              <div className="row wrap">
+                {main.map((g) => (
+                  <button
+                    className="chip"
+                    key={g}
+                    onClick={() => {
+                      highlight(g)
+                      open("")
+                      document.querySelector(".exercises")?.scrollIntoView()
+                    }}
+                  >
+                    {muscles[g]}
+                  </button>
+                ))}
+              </div>
             </>
           ) : (
             <>
@@ -381,7 +583,7 @@ export function Plans(props: HomeProps) {
   const [opened, set] = useState(plans.find((s) => s.date >= today)?.date ?? ""),
     [detail, show] = useState("")
   return (
-    <div className="stack">
+    <div className="stack plans">
       <div className="between wrap">
         <h1>Тренировки</h1>
         <button className="primary" onClick={() => start()}>
@@ -397,84 +599,88 @@ export function Plans(props: HomeProps) {
         </button>
       </div>
       {!data.settings?.profile.name && (
-        <p>
-          Стартовый план для зала. Настройте профиль, чтобы учесть ваш опыт, расписание и ограничения.
-        </p>
+        <p>Демо для зала. Настройте профиль, чтобы учесть ваш опыт, расписание и ограничения.</p>
       )}
-      {[0, 1, 2, 3].map((i) => (
-        <section key={i} className="panel content">
-          <div className="kicker">Неделя {i + 1}</div>
-          {plans.slice((i * plans.length) / 4, ((i + 1) * plans.length) / 4).map((plan) => {
-            const { date, ids, target: t } = plan,
-              done = data.history.find((w) => w.planned === date),
-              pause = isPaused(data.settings, date)
-            return (
-              <div key={date}>
-                <button className="item" onClick={() => set(opened === date ? "" : date)}>
-                  <CalendarDays />
-                  <span className="grow">
-                    <b>
-                      {dateLabel(date, true)} {date === today && " · Сегодня"}
-                    </b>
-                    <small>
-                      {pause
-                        ? "Пауза"
-                        : plan.title +
-                          " · " +
-                          countExercises(ids.length) +
-                          " · " +
-                          plan.minutes +
-                          " мин"}
-                    </small>
-                  </span>
-                  {done ? <Check /> : <ChevronRight />}
-                </button>
-                {opened === date && (
-                  <div className="stack pb-4">
-                    {done ? (
-                      <button className="secondary" onClick={() => report(done)}>
-                        Результаты
-                      </button>
-                    ) : pause ? (
-                      <button className="secondary" onClick={() => go("profile")}>
-                        Управление паузой
-                      </button>
-                    ) : ids.length ? (
-                      <>
-                        <p>
-                          Отдых {t.rest} с · Оставьте {t.rir} повтора в запасе
-                        </p>
-                        <div>
-                          {ids.map((id) => (
-                            <ExRow
-                              key={id}
-                              id={id}
-                              previous={last(data.history, id)}
-                              target={t}
-                              click={() => show(id)}
-                            />
-                          ))}
-                        </div>
-                        <button className="primary" onClick={() => start(plan)}>
-                          {draft
-                            ? "Продолжить тренировку"
-                            : date === today
-                              ? "Начать тренировку"
-                              : "Выполнить сегодня вне плана"}
+      <div className="planGrid">
+        {[0, 1, 2, 3].map((i) => (
+          <section key={i} className="panel content planWeek">
+            <div className="kicker">Неделя {i + 1}</div>
+            {plans.slice((i * plans.length) / 4, ((i + 1) * plans.length) / 4).map((plan) => {
+              const { date, ids, target: t } = plan,
+                done = data.history.find((w) => w.planned === date),
+                pause = isPaused(data.settings, date)
+              return (
+                <div key={date}>
+                  <button
+                    aria-expanded={opened === date}
+                    className="item"
+                    onClick={() => set(opened === date ? "" : date)}
+                  >
+                    <CalendarDays />
+                    <span className="grow">
+                      <b>
+                        {dateLabel(date, true)} {date === today && " · Сегодня"}
+                      </b>
+                      <small>
+                        {pause
+                          ? "Пауза"
+                          : plan.title +
+                            " · " +
+                            countExercises(ids.length) +
+                            " · " +
+                            plan.minutes +
+                            " мин"}
+                      </small>
+                    </span>
+                    {done ? <Check /> : <ChevronRight />}
+                  </button>
+                  {opened === date && (
+                    <div className="stack pb-4">
+                      {done ? (
+                        <button className="secondary" onClick={() => report(done)}>
+                          Результаты
                         </button>
-                      </>
-                    ) : (
-                      <p>
-                        Нет подходящих упражнений. Проверьте оборудование и ограничения или отдохните.
-                      </p>
-                    )}
-                  </div>
-                )}
-              </div>
-            )
-          })}
-        </section>
-      ))}
+                      ) : pause ? (
+                        <button className="secondary" onClick={() => go("profile")}>
+                          Управление паузой
+                        </button>
+                      ) : ids.length ? (
+                        <>
+                          <p>
+                            Отдых {t.rest} с · Оставьте {t.rir} повтора в запасе
+                          </p>
+                          <div>
+                            {ids.map((id) => (
+                              <ExRow
+                                key={id}
+                                id={id}
+                                previous={last(data.history, id)}
+                                target={t}
+                                click={() => show(id)}
+                              />
+                            ))}
+                          </div>
+                          <button className="primary" onClick={() => start(plan)}>
+                            {draft
+                              ? "Продолжить тренировку"
+                              : date === today
+                                ? "Начать тренировку"
+                                : "Выполнить сегодня вне плана"}
+                          </button>
+                        </>
+                      ) : (
+                        <p>
+                          Нет подходящих упражнений. Проверьте оборудование и ограничения или отдохните.
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </section>
+        ))}
+      </div>
       {detail && (
         <Details
           id={detail}

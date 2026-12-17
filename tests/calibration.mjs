@@ -1,0 +1,165 @@
+import assert from "node:assert/strict"
+import { chromium } from "playwright"
+const base = process.env.BASE_URL || "http://127.0.0.1:3030"
+const browser = await chromium.launch({ channel: "chrome" })
+const context = await browser.newContext({
+  viewport: { width: 390, height: 844 },
+  isMobile: true,
+  hasTouch: true,
+})
+const page = await context.newPage()
+const errors = []
+page.on("pageerror", (e) => errors.push(String(e)))
+page.setDefaultTimeout(12000)
+const click = async (name) => page.getByRole("button", { name, exact: true }).first().click()
+const snap = async (name) => {
+  await page.evaluate(async () => {
+    await document.fonts.ready
+    await Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.playState === "running" && a.effect?.getTiming().iterations === 1)
+        .map((a) => a.finished.catch(() => {})),
+    )
+  })
+  await page.screenshot({ path: "test-results/ironix-" + name + ".png" })
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+}
+const field = (name) => page.getByLabel(name, { exact: true })
+const contains = async (text) => page.getByText(text, { exact: false }).first().waitFor()
+
+const state = () => page.evaluate(() => JSON.parse(localStorage.getItem("ironix-v1:guest")))
+const button = (name) => page.getByRole("button", { name, exact: true }).first()
+async function checkList(view, selector, name) {
+  const rows = view.locator(selector + " .item")
+  const count = await rows.count()
+  assert.ok(count > 1)
+  for (const i of [0, Math.floor(count / 2), count - 1]) {
+    const row = rows.nth(i)
+    await row.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }))
+    const box = await row.boundingBox()
+    const nav = await view.locator("nav").boundingBox()
+    assert.ok(box.y >= 0 && box.y + box.height <= nav.y, name + " row " + i)
+    await row.click({ trial: true })
+    await view.screenshot({ path: "test-results/ironix-" + name + "-row-" + i + ".png" })
+  }
+  await view.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }))
+}
+try {
+  await page.goto(base)
+  await contains("Настроить план")
+  assert.equal(await page.getByText(/Продолжить/).count(), 0)
+  await page.waitForLoadState("networkidle")
+  await snap("welcome")
+  await click("Настроить план")
+  for (const [i, v] of ["Анна", "25", "170", "62"].entries()) await page.locator("input").nth(i).fill(v)
+  await click("Далее")
+  await click("Начальный")
+  await click("Далее")
+  await field("Тип тренировки").selectOption("split")
+  await click("Далее")
+  await click("Далее")
+  await click("Равномерно")
+  await snap("setup")
+  await click("Далее")
+  await click("Весь зал")
+  await field("Другое оборудование").fill("Велоэргометр")
+  await snap("gear")
+  await click("Далее")
+  await click("Перейти к калибровке")
+  await contains("Начать калибровку")
+  assert.equal((await state()).draft, undefined)
+  for (const width of [320, 390, 1440]) {
+    await page.setViewportSize({ width, height: 844 })
+    await snap("calibration-" + width)
+    const box = await button("Начать калибровку").boundingBox()
+    assert.ok(box.height >= 44 && box.y + box.height <= 844)
+  }
+  await page.setViewportSize({ width: 390, height: 844 })
+  await checkList(page, ".introList", "calibration")
+  await click("Начать калибровку")
+  const kg = field("Вес одной гантели, кг · Подход 1"),
+    reps = field("Повторения · Подход 1")
+  const assertInvalid = async () => {
+    assert.equal(await button("Готово 1").count(), 0)
+    assert.ok(await page.locator("#set-issue").isVisible())
+    assert.ok(await button("Засчитать подход 1").isDisabled())
+    assert.equal((await state()).draft.items[0].sets[0].done, false)
+  }
+  await assertInvalid()
+  await contains("Введите вес и повторения")
+  await kg.fill("0")
+  await reps.fill("8")
+  await assertInvalid()
+  await contains("Вес больше 0")
+  await kg.fill("15")
+  await reps.fill("0")
+  await reps.press("Enter")
+  await assertInvalid()
+  await contains("целое число от 1 до 999")
+  await reps.fill("8")
+  await contains("2 × 15 кг")
+  await snap("pair")
+  await page.setViewportSize({ width: 320, height: 720 })
+  await snap("pair-320")
+  await page.setViewportSize({ width: 390, height: 844 })
+  await click("Засчитать подход 1")
+  await contains("Пропустить")
+  const draft = (await state()).draft
+  assert.equal(draft.planned, undefined)
+  await page.reload()
+  await click("Продолжить")
+  assert.equal((await state()).draft.id, draft.id)
+  assert.equal(await kg.inputValue(), "15")
+  assert.equal(await reps.inputValue(), "8")
+  await click("Пропустить")
+  await click("Отдых между подходами · 120 с")
+  await click("Отключить автозапуск")
+  await click("Заменить")
+  await page.locator("dialog .item").first().click()
+  const changed = await state()
+  assert.equal(changed.draft.items[0].id, "dbbench")
+  assert.equal(changed.draft.items[0].sets[0].done, true)
+  assert.notEqual(changed.draft.items[1].id, "dbbench")
+  assert.equal(changed.draft.autoRest, false)
+  await page.locator("#kg0").fill("10")
+  await page.locator("#reps0").fill("6")
+  await click("Засчитать подход 1")
+  assert.equal((await state()).draft.restEnd, 0)
+  await click("Исправить подход 1")
+  await click("Завершить")
+  await click("Сохранить тренировку")
+  await contains("120 кг")
+  await snap("calibration-report")
+  await click("Открыть личный план")
+  await contains("Программа на 4 недели")
+  assert.equal(await page.locator(".planWeek").count(), 4)
+  await snap("personal-plan")
+  const saved = await state()
+  assert.equal(saved.data.history[0].calibration, true)
+  assert.equal(saved.data.settings.profile.otherGear, "Велоэргометр")
+  assert.equal(saved.data.settings.profile.style, "split")
+  assert.equal(saved.data.settings.needsCalibration, false)
+  // Inspect the first scheduled workout without changing the saved profile.
+  const date = new Date(saved.data.settings.profile.start + "T12:00:00")
+  while (!saved.data.settings.profile.days.includes((date.getDay() + 6) % 7))
+    date.setDate(date.getDate() + 1)
+  const home = await context.newPage()
+  await home.clock.setFixedTime(date)
+  await home.goto(base)
+  await home.getByRole("button", { name: "Начать тренировку", exact: true }).waitFor()
+  for (const width of [390, 1440]) {
+    await home.setViewportSize({ width, height: 844 })
+    await home.waitForLoadState("networkidle")
+    await home.screenshot({ path: "test-results/ironix-plan-" + width + ".png" })
+    if (width === 390) await checkList(home, ".exercises", "plan")
+  }
+  await home.close()
+  await click("Выполнить сегодня вне плана")
+  assert.equal(await kg.inputValue(), "15")
+  assert.equal(await reps.inputValue(), "8")
+  assert.deepEqual(errors, [])
+  console.log("Guest calibration, validation, replacement, restart and personal plan passed")
+} finally {
+  await browser.close()
+}

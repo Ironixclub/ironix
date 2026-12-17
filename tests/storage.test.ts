@@ -1,3 +1,7 @@
+import { empty, starter } from "../lib/model"
+import { createWorkout, movement } from "../lib/training"
+import { target } from "../lib/program"
+import { validRecord } from "../lib/validation"
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { decodeSnapshot, read, save } from "../lib/storage"
@@ -28,4 +32,27 @@ test("unreadable guest state is backed up before a fresh start", () => {
     if (original) Object.defineProperty(globalThis, "localStorage", original)
     else Reflect.deleteProperty(globalThis, "localStorage")
   }
+})
+
+test("guest alpha drafts allow partial entry and reject malformed completed sets", () => {
+  const today = "2026-12-16"
+  const profile = starter(today)
+  const data = { ...empty(), settings: { profile, archive: [], pauses: [] } }
+  const draft = createWorkout(data, today)
+  const move = movement(data, "bench", target(profile))
+  draft.items = [move]
+  move.sets[0].kg = "12,"
+  const decode = () => decodeSnapshot(JSON.stringify({ data, draft, pending: [] }), "guest")
+  assert.deepEqual(decode()?.draft?.items, [move])
+  move.sets[0].done = true
+  assert.equal(decode(), null)
+  Object.assign(move.sets[0], { kg: "12,5", reps: "8" })
+  assert.ok(decode())
+  assert.equal(validRecord("workout:" + draft.id, draft), false)
+  draft.end = Date.now()
+  assert.ok(validRecord("workout:" + draft.id, draft))
+  assert.equal(validRecord("workout:other", draft), false)
+  move.id = "missing"
+  assert.equal(decode(), null)
+  assert.equal(validRecord("workout:" + draft.id, draft), false)
 })

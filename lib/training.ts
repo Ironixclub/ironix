@@ -1,12 +1,10 @@
-import { bodyweight } from "./catalog"
+import { bodyweight, exercise } from "./catalog"
 import type { Data, Workout, Target, Movement, RepSet, Plan, Profile } from "./model"
 import { caution } from "./program"
 export const numberOf = (s: string) => Number(s.replace(",", "."))
-export const valid = (s: RepSet) =>
-  /^\d{1,3}$/.test(s.reps) &&
-  Number(s.reps) > 0 &&
-  /^\d{1,4}([.,]\d{1,3})?$/.test(s.kg) &&
-  numberOf(s.kg) <= 1500
+const validReps = (reps: string) => /^\d{1,3}$/.test(reps) && Number(reps) > 0
+const validKg = (kg: string) => /^\d{1,4}([.,]\d{1,3})?$/.test(kg) && numberOf(kg) <= 1500
+export const valid = (s: RepSet) => validReps(s.reps) && validKg(s.kg)
 export function newSet(source?: RepSet, kg?: number): RepSet {
   return {
     kg: kg !== undefined ? String(kg) : (source?.kg ?? ""),
@@ -18,14 +16,59 @@ export function newSet(source?: RepSet, kg?: number): RepSet {
 }
 export const last = (history: Workout[], id: string) =>
   history.find((w) => w.items.some((m) => m.id === id && (m.pain || m.sets.some((s) => s.done))))
-export function movement(data: Data, id: string, target: Target): Movement {
-  const w = last(data.history, id),
+export const pair = (id: string) => exercise(id).equipment.includes(0) && id !== "goblet"
+export function weightLabel(m: Movement) {
+  const gear = exercise(m.id).equipment[0]
+  if (bodyweight(m.id)) return "Дополнительный вес, кг"
+  if (pair(m.id)) return m.perDumbbell ? "Вес одной гантели, кг" : "Вес, кг · способ ввода неизвестен"
+  if (gear === 0) return "Вес гантели, кг"
+  if (gear === 1) return "Вес штанги с грифом, кг"
+  if (gear === 4 || gear === 8) return "Общий вес дисков, кг"
+  return "Вес на тренажёре, кг"
+}
+export function entryIssue(m: Movement, s: RepSet) {
+  const own = bodyweight(m.id)
+  if (!s.kg && !s.reps)
+    return own ? "Укажите вес и повторения. Без отягощения — 0 кг." : "Введите вес и повторения."
+  const issues: string[] = []
+  if (!validKg(s.kg) || (!own && numberOf(s.kg) === 0)) {
+    issues.push(own ? "Вес от 0 до 1500 кг." : "Вес больше 0 и до 1500 кг.")
+    if (s.kg && !validKg(s.kg) && !(numberOf(s.kg) > 1500)) issues.push("До 3 знаков после запятой.")
+  }
+  if (!validReps(s.reps)) issues.push("Повторения — целое число от 1 до 999.")
+  return issues.join(" ")
+}
+export function validEntry(m: Movement, s: RepSet) {
+  return !entryIssue(m, s)
+}
+export function movement(data: Data, id: string, target: Target, calibrating = false): Movement {
+  const w = calibrating ? undefined : last(data.history, id),
     prev = w?.items.find((m) => m.id === id),
-    sets = prev?.sets.filter((s) => s.done) ?? []
-  const accept = data.approvals.find((a) => a.exercise === id && a.workout === w?.id)
+    compatible = !pair(id) || prev?.perDumbbell,
+    sets = compatible ? (prev?.sets.filter((s) => s.done) ?? []) : []
+  const base =
+    prev &&
+    compatible &&
+    data.settings &&
+    target.rir <= prev.target.rir &&
+    !data.settings.blocked?.includes(id)
+      ? recommend(prev, data.settings.profile).kg
+      : undefined
+  const accept =
+    base !== undefined
+      ? data.approvals.find(
+          (a) =>
+            a.exercise === id &&
+            a.workout === w?.id &&
+            a.kg > base &&
+            a.kg <= base * 1.05 &&
+            a.kg <= 1500,
+        )
+      : undefined
   const kg = prev?.pain ? undefined : (accept?.kg ?? (bodyweight(id) && !sets.length ? 0 : undefined))
   return {
     id,
+    ...(pair(id) ? { perDumbbell: true } : {}),
     sets: Array.from({ length: target.sets }, (_, i) =>
       newSet(prev?.pain ? undefined : (sets[i] ?? sets.at(-1)), kg),
     ),
@@ -43,11 +86,12 @@ export function createWorkout(data: Data, today: string, plan?: Plan): Workout {
   return {
     id,
     date: today,
-    planned: plan?.date === today ? today : undefined,
+    calibration: plan?.calibration,
+    planned: !plan?.calibration && plan?.date === today ? today : undefined,
     title: plan?.title ?? "Свободная тренировка",
     started: Date.now(),
     restEnd: 0,
-    items: plan?.ids.map((id) => movement(data, id, plan.target)) ?? [],
+    items: plan?.ids.map((id) => movement(data, id, plan.target, plan.calibration)) ?? [],
   }
 }
 export function total(w: Workout) {
@@ -97,6 +141,12 @@ export function recommend(m: Movement, p: Profile) {
       reason:
         "Отмечена боль. Прекратите упражнение и обратитесь к специалисту. Прогрессия заблокирована.",
     }
+  if (m.target.rir >= 3) return { reason: "Щадящая тренировка. Сохраните запас сил без прибавки веса." }
+  if (pair(m.id) && !m.perDumbbell)
+    return {
+      reason:
+        "Прежняя запись без уточнения веса пары. В следующей тренировке укажите вес одной гантели.",
+    }
   if (!sets.length) return { reason: "Нет завершённых подходов." }
   if (
     sets.some(
@@ -125,4 +175,47 @@ export function recommend(m: Movement, p: Profile) {
       "Все подходы на верхней границе, техника и запас подтверждены. Можно добавить минимальный доступный шаг до 5%.",
     kg,
   }
+}
+
+// Historical corrections preserve the workout ID, plan attribution, timing and pain flags.
+// A changed set invalidates the technique confirmation for this movement.
+export function correctSet(
+  workout: Workout,
+  id: string,
+  index: number,
+  kg: string,
+  reps: string,
+): Workout {
+  const m = workout.items.find((x) => x.id === id)
+  const original = m?.sets[index]
+  if (!m || !original?.done) throw new Error("Missing completed set")
+  if (original.kg === kg && original.reps === reps) return workout
+  if (!validEntry(m, { ...original, kg, reps })) throw new Error("Invalid completed set")
+  return {
+    ...workout,
+    items: workout.items.map((x) =>
+      x === m
+        ? {
+            ...x,
+            stable: false,
+            sets: x.sets.map((s, i) => (i === index ? { ...s, kg, reps, rir: "", effort: "" } : s)),
+          }
+        : x,
+    ),
+  }
+}
+
+export function totals(history: Workout[]) {
+  return history.reduce(
+    (a, w) => {
+      const t = total(w)
+      return {
+        ms: a.ms + t.ms,
+        sets: a.sets + t.sets,
+        volume: a.volume + t.volume,
+        reps: a.reps + t.reps,
+      }
+    },
+    { ms: 0, sets: 0, volume: 0, reps: 0 },
+  )
 }

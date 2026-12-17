@@ -1,3 +1,4 @@
+import { snapshotSchema, validRecord } from "./validation"
 import { createClient } from "@supabase/supabase-js"
 import { empty, starter, type Data, type Workout } from "./model"
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL,
@@ -36,20 +37,7 @@ const storageKey = (id: string) => "ironix-v1:" + id
 export function decodeSnapshot(raw: string, id: string): Store | null {
   try {
     const s: Store = JSON.parse(raw)
-    const settings = s?.data?.settings
-    if (
-      !Array.isArray(s?.data?.history) ||
-      !Array.isArray(s.data.measurements) ||
-      !Array.isArray(s.data.approvals) ||
-      !Array.isArray(s.pending) ||
-      (s.draft && !Array.isArray(s.draft.items)) ||
-      (id === "guest" && !settings) ||
-      (settings &&
-        (!Array.isArray(settings.profile?.days) ||
-          !Array.isArray(settings.pauses) ||
-          !Array.isArray(settings.archive)))
-    )
-      return null
+    if (!snapshotSchema.safeParse(s).success || (id === "guest" && !s.data.settings)) return null
     delete s.recoveryKey
     return s
   } catch {
@@ -103,6 +91,13 @@ export async function sync(id: string, s: Store, get: () => Store) {
   })
   if (!res.ok) throw Error("Sync unavailable")
   const remote: EntryMap = await res.json()
+  if (
+    !remote ||
+    typeof remote !== "object" ||
+    Array.isArray(remote) ||
+    Object.entries(remote).some(([key, value]) => !validRecord(key, value))
+  )
+    throw Error("Invalid remote snapshot")
   const current = get(),
     latest = entries(current.data)
   const pending = current.pending.filter((k) => !s.pending.includes(k) || latest[k] !== map[k])
