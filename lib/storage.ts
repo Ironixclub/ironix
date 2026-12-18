@@ -1,3 +1,4 @@
+import type { MealRecord } from "./nutrition"
 import { snapshotSchema, validRecord } from "./validation"
 import { createClient } from "@supabase/supabase-js"
 import { empty, starter, type Data, type Workout } from "./model"
@@ -16,14 +17,19 @@ export interface Store {
 export function entries(data: Data): EntryMap {
   const map: EntryMap = {}
   if (data.settings) map.settings = data.settings
+  for (const m of data.meals ?? []) map["meal:" + m.id] = m
   for (const w of data.history) map["workout:" + w.id] = w
-  for (const m of data.measurements) map["measurement:" + m.date] = m
+  for (const m of data.measurements) {
+    const k = "measurement:" + m.date
+    map[k] = map[k] ? { ...m, ...map[k] } : m
+  }
   for (const a of data.approvals) map["approval:" + a.exercise] = a
   return map
 }
-function parse(map: EntryMap): Data {
+export function parseEntries(map: EntryMap): Data {
   const data = empty()
   for (const [k, v] of Object.entries(map)) {
+    if (k.startsWith("meal:")) (data.meals ??= []).push(v as MealRecord)
     if (k === "settings") data.settings = v as Data["settings"]
     if (k.startsWith("workout:")) data.history.push(v as Workout)
     if (k.startsWith("measurement:")) data.measurements.push(v as Data["measurements"][number])
@@ -87,7 +93,11 @@ export async function sync(id: string, s: Store, get: () => Store) {
   const res = await fetch("/api/sync", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token },
-    body: JSON.stringify({ owner: id, rows: s.pending.map((key) => ({ key, payload: map[key] })) }),
+    body: JSON.stringify({
+      owner: id,
+      includeMeals: true,
+      rows: s.pending.map((key) => ({ key, payload: map[key] })),
+    }),
   })
   if (!res.ok) throw Error("Sync unavailable")
   const remote: EntryMap = await res.json()
@@ -101,6 +111,7 @@ export async function sync(id: string, s: Store, get: () => Store) {
   const current = get(),
     latest = entries(current.data)
   const pending = current.pending.filter((k) => !s.pending.includes(k) || latest[k] !== map[k])
-  for (const key of pending) remote[key] = latest[key]
-  return { ...current, data: parse(remote), pending, synced: true }
+  for (const key of pending)
+    remote[key] = key.startsWith("measurement:") ? { ...remote[key], ...latest[key] } : latest[key]
+  return { ...current, data: parseEntries(remote), pending, synced: true }
 }

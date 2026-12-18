@@ -1,8 +1,8 @@
 import { useState } from "react"
 import { ArrowLeft, Check, ChevronRight } from "lucide-react"
 import { gear, goals, groups, levels, muscles, type Muscle } from "@/lib/catalog"
-import { profileSchema, weekDays, type Profile, starter } from "@/lib/model"
-import { calibration, generate } from "@/lib/program"
+import { add, profileSchema, weekDays, type Profile, starter } from "@/lib/model"
+import { calibration, generate, formatChoice, formats, exampleWeek } from "@/lib/program"
 import { type Data, dateLabel, countExercises } from "@/lib/model"
 import { Gear } from "./Shared"
 import { Body } from "./Body"
@@ -12,7 +12,7 @@ const steps = [
   "Опыт тренировок",
   "Ваша цель",
   "Расписание",
-  "Приоритетные мышцы",
+  "Тип тренировки",
   "Оборудование",
   "Ограничения",
 ]
@@ -33,15 +33,35 @@ export function Setup({
     [p, change] = useState<Profile>(profile?.name ? profile : { ...starter(today), level: 0 }),
     [error, show] = useState("")
   const first = !profile?.name || data.settings?.needsCalibration
+  const searchGear = (p.otherGear ?? "").trim().toLowerCase().replaceAll("ё", "е")
+  const choice = formatChoice(p, data)
+  const auto = !p.style || p.style === "auto"
+  const formatCard = (style: typeof choice.style) => {
+    const recommended = style === choice.recommended,
+      selected = auto ? recommended : p.style === style
+    return (
+      <button
+        key={style}
+        aria-label={formats[style][0]}
+        aria-pressed={selected}
+        className={"option formatChoice " + (selected ? "on" : "")}
+        onClick={() => edit({ style })}
+      >
+        <span>
+          {recommended && <strong>Рекомендуем</strong>}
+          <b>{formats[style][0]}</b>
+          <small>{recommended ? choice.reason : formats[style][1]}</small>
+          <small>{exampleWeek(style, p, data, first ? add(today, 1) : today)}</small>
+        </span>
+        {selected && <Check />}
+      </button>
+    )
+  }
   const preview =
     step === 6 && p.days.length
       ? first
         ? calibration(p, today, data)
-        : generate(
-            { ...p, start: today, focus: p.focus.filter((g) => !p.avoid.includes(g)) },
-            today,
-            data,
-          ).find((d) => d.ids.length)
+        : generate({ ...p, start: today }, today, data).find((d) => d.ids.length)
       : undefined
   function edit(part: Partial<Profile>) {
     change({ ...p, ...part })
@@ -63,7 +83,6 @@ export function Setup({
     }
     const result = profileSchema.safeParse({
       ...p,
-      focus: p.focus.filter((g) => !p.avoid.includes(g)),
       start: today,
     })
     if (!result.success) return show("Проверьте введённые данные.")
@@ -89,7 +108,7 @@ export function Setup({
     return (
       <>
         <div className="bodyPick">
-          <Body selected={p[key]} toggle={select} />
+          <Body zoom selected={p[key]} toggle={select} />
           <div className="row wrap">
             {groups.map((m) => (
               <button
@@ -170,23 +189,21 @@ export function Setup({
           {step === 2 && (
             <>
               {options(goals, "goal")}
-              <label>
-                Тип тренировки
-                <select
-                  aria-label="Тип тренировки"
-                  className="w-full mt-2"
-                  value={p.style ?? "auto"}
-                  onChange={(ev) => edit({ style: ev.target.value as Profile["style"] })}
-                >
-                  <option value="auto">По расписанию и цели</option>
-                  <option value="full">Всё тело</option>
-                  <option value="split">Чередовать верх и низ тела</option>
-                </select>
-              </label>
-              <small>
-                При одном занятии в неделю план охватывает всё тело. Доступные упражнения зависят от
-                инвентаря и ограничений.
-              </small>
+              {p.goal === 5 && (
+                <p>
+                  Для похудения предложим короткие серии с запасом сил и чередованием групп. Изменение
+                  веса зависит и от питания, и от общей активности.
+                </p>
+              )}
+              {p.goal === 4 && (
+                <details className="stack">
+                  <summary>Приоритетные мышцы · {p.focus.length || "Равномерно"}</summary>
+                  <button className="chip" onClick={() => edit({ focus: [] })}>
+                    Равномерно
+                  </button>
+                  {body("focus")}
+                </details>
+              )}
             </>
           )}
           {step === 3 && (
@@ -220,15 +237,25 @@ export function Setup({
           )}
           {step === 4 && (
             <>
-              <p>Можно оставить равномерную нагрузку или выбрать приоритеты на карте.</p>
+              {formatCard(choice.recommended)}
               <button
-                className={"option " + (!p.focus.length ? "on" : "")}
-                aria-pressed={!p.focus.length}
-                onClick={() => edit({ focus: [] })}
+                type="button"
+                role="switch"
+                aria-checked={auto}
+                className="formatSwitch"
+                onClick={() => edit({ style: auto ? choice.recommended : "auto" })}
               >
-                Равномерно{!p.focus.length && <Check />}
+                Автоматический подбор
+                <span />
               </button>
-              {body("focus")}
+              <small role="status">
+                {choice.warning ? choice.warning + " Ручной выбор сохраним. " : ""}
+                {auto ? "По анкете" : "Вручную"} · Применим «{formats[choice.style][0]}»
+              </small>
+              <h3>Другие форматы</h3>
+              {(Object.keys(formats) as (keyof typeof formats)[])
+                .filter((v): v is typeof choice.style => v !== "auto" && v !== choice.recommended)
+                .map(formatCard)}
             </>
           )}
           {step === 5 && (
@@ -247,18 +274,42 @@ export function Setup({
               <small aria-live="polite">
                 Выбрано {p.gear.length} из {gear.length}
               </small>
-              <label>
-                Другое оборудование
-                <input
-                  maxLength={160}
-                  value={p.otherGear ?? ""}
-                  placeholder="Чего нет в каталоге?"
-                  onChange={(ev) => edit({ otherGear: ev.target.value })}
-                />
-              </label>
-              <small>
-                Сохраним название в профиле. В план попадут только отмеченные варианты из каталога.
-              </small>
+              <details className="extraGear">
+                <summary>Не нашли свой тренажёр?</summary>
+                <label>
+                  Другое оборудование
+                  <input
+                    maxLength={160}
+                    value={p.otherGear ?? ""}
+                    placeholder="Чего нет в каталоге?"
+                    onChange={(ev) => edit({ otherGear: ev.target.value })}
+                  />
+                </label>
+                <small>
+                  Сохраним название в профиле. В план попадут только отмеченные варианты из каталога.
+                </small>
+                <div className="row wrap">
+                  {searchGear.length >= 2 &&
+                    gear.map(
+                      (g, i) =>
+                        g.toLowerCase().replaceAll("ё", "е").includes(searchGear) && (
+                          <button
+                            key={g}
+                            disabled={p.gear.includes(i)}
+                            className="chip"
+                            onClick={() => edit({ gear: [...p.gear, i] })}
+                          >
+                            {p.gear.includes(i) ? "Выбрано" : "Добавить"} · {g}
+                          </button>
+                        ),
+                    )}
+                </div>
+              </details>
+              {choice.warning && (
+                <small role="status">
+                  {choice.warning} Предлагаем «{formats[choice.style][0]}». Выбор сохраним.
+                </small>
+              )}
               <div className="geargrid">
                 {gear.map((label, i) => (
                   <button
@@ -278,26 +329,11 @@ export function Setup({
           )}
           {step === 6 && (
             <>
-              <p>
-                При боли остановитесь. При травме или противопоказаниях согласуйте нагрузку со
-                специалистом.
-              </p>
-              <div className="row">
-                <h3>Суставы</h3>
-                <button
-                  className={"chip " + (p.elbow ? "on" : "")}
-                  aria-pressed={!!p.elbow}
-                  aria-describedby="elbow-note"
-                  onClick={() => edit({ elbow: !p.elbow })}
-                >
-                  {p.elbow && <Check />}Локоть
-                </button>
-              </div>
-              <small id="elbow-note">
-                Отметка о локте сохраняется в профиле. Она не исключает упражнения из плана и не меняет
-                нагрузку.
-              </small>
               <h3>Какие мышцы исключить из плана?</h3>
+              <p>
+                Уберём упражнения, где эти мышцы указаны как основные или дополнительные. Исключения
+                важнее приоритетов. Если ограничений нет, оставьте карту пустой.
+              </p>
               {body("avoid")}
               <label>
                 Заметка об ограничениях (необязательно)
@@ -314,6 +350,13 @@ export function Setup({
             </>
           )}
         </div>
+        {preview && (
+          <p role="status">
+            {choice.warning && choice.warning + " Сохраним выбранный вариант. "}Формат плана —{" "}
+            {formats[choice.style][0]}.{" "}
+            {choice.style === choice.recommended ? choice.reason : "Вы выбрали этот формат вручную."}
+          </p>
+        )}
         {preview && (
           <div className="hint">
             <small>

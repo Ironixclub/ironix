@@ -28,13 +28,22 @@ import {
   type Data,
   type Workout,
 } from "@/lib/model"
-import { calibration, isPaused, streak } from "@/lib/program"
-import { exercise, muscles, type Muscle } from "@/lib/catalog"
+import { calibration, formatChoice, formats, generate, isPaused, streak } from "@/lib/program"
+import { goals, exercise, muscles, type Muscle } from "@/lib/catalog"
 import { totals, total, achievements as milestones, last } from "@/lib/training"
 import { Body } from "./Body"
-import { Details, ExRow, Modal } from "./Shared"
+import { VolumeInfo, Details, ExRow, Modal } from "./Shared"
 export type Screen =
-  "home" | "plan" | "library" | "progress" | "profile" | "active" | "setup" | "report" | "auth"
+  | "home"
+  | "nutrition"
+  | "plan"
+  | "library"
+  | "progress"
+  | "profile"
+  | "active"
+  | "setup"
+  | "report"
+  | "auth"
 export type HomeProps = {
   data: Data
   plans: Plan[]
@@ -43,6 +52,8 @@ export type HomeProps = {
   go: (screen: Screen) => void
   start: (plan?: Plan) => void
   report: (w: Workout) => void
+  review?: Plan
+  postpone: () => void
 }
 const unique = <T,>(arr: T[]) => Array.from(new Set(arr))
 function groupNames(groups: Muscle[]) {
@@ -97,7 +108,10 @@ function Week({ data, today, go }: Pick<HomeProps, "data" | "today" | "go">) {
           </div>
           <div>
             <Weight />
-            <span>Объём</span>
+            <span>
+              Объём
+              <VolumeInfo />
+            </span>
             <b>{+sum.volume.toFixed(1)} кг</b>
           </div>
           <div>
@@ -130,6 +144,9 @@ export function Home(props: HomeProps) {
 function FirstSession({ data, today, plans, draft, start, go }: HomeProps) {
   const p = data.settings!.profile
   const ready = !!p.name
+  const choice = formatChoice(p, data)
+  const week =
+    ready && !draft ? generate({ ...p, start: add(today, 1) }, today, data).slice(0, p.days.length) : []
   const session = calibration(p, today, data)
   const demo = plans.find((d) => d.ids.length && d.date >= today) ?? plans.find((d) => d.ids.length)
   const paused = isPaused(data.settings, today)
@@ -158,7 +175,9 @@ function FirstSession({ data, today, plans, draft, start, go }: HomeProps) {
                 ? "У вас есть другое занятие. Завершите его или отмените черновик, чтобы перейти к калибровке."
                 : !canStart
                   ? paused
-                    ? "План на паузе. Возобновите его в профиле."
+                    ? data.settings?.restDays?.includes(today)
+                      ? "Сегодня день отдыха. Калибровка будет доступна завтра."
+                      : "План на паузе. Возобновите его в профиле."
                     : "Нет подходящих упражнений. Проверьте оборудование и ограничения."
                   : "Запишите комфортный вес и повторения. Проверять максимум не нужно. При боли остановитесь."}
           </p>
@@ -200,6 +219,33 @@ function FirstSession({ data, today, plans, draft, start, go }: HomeProps) {
                     ? "Открыть профиль"
                     : "Изменить настройки"}
           </button>
+          {week.length > 0 && (
+            <div className="weekPreview">
+              <b>
+                {goals[p.goal]} · {formats[choice.style][0]}
+              </b>
+              <small>
+                {choice.style === choice.recommended
+                  ? choice.reason
+                  : "По вашему выбору. " + formats[choice.style][1]}
+              </small>
+              <small>
+                Первая неделя · занятий по расписанию — {week.filter((d) => d.ids.length).length}
+              </small>
+              {week.map((d) => (
+                <div key={d.date} className="between">
+                  <span>
+                    {dateLabel(d.date)} · {d.title}
+                  </span>
+                  <span>{d.minutes ? d.minutes + " мин" : "Отдых"}</span>
+                </div>
+              ))}
+              <small>
+                Стартовые веса определим после калибровки. Дни и состав могут измениться с учётом
+                восстановления.
+              </small>
+            </div>
+          )}
         </article>
         <section className="introList">
           {ready ? (
@@ -248,14 +294,16 @@ function Dashboard(props: HomeProps) {
   const [selected, select] = useState(today),
     [popup, open] = useState(""),
     [detail, show] = useState(""),
+    [peek, setPeek] = useState<Plan>(),
     [region, highlight] = useState<Muscle | "">("")
   const p = data.settings!.profile
   const day = plans.find((s) => s.date === selected),
     paused = isPaused(data.settings, selected)
+  const resting = data.settings?.restDays?.includes(selected)
   const plan = paused ? undefined : day
+  const logged = data.history.find((w) => w.date === selected)
   const done =
-    data.history.find((w) => w.planned === selected) ??
-    data.history.find((w) => w.date === selected && !plan)
+    data.history.find((w) => w.planned === selected) ?? (!resting && !plan ? logged : undefined)
   const running = draft && selected === today
   const ids = running
     ? draft.items.map((m) => m.id)
@@ -271,11 +319,14 @@ function Dashboard(props: HomeProps) {
     : done
       ? done.title
       : paused
-        ? "План на паузе"
+        ? resting
+          ? "День отдыха"
+          : "План на паузе"
         : available
           ? plan.title
           : "День отдыха"
-  const next = plans.find(
+  const upcoming = plans.at(-1)!.date
+  const next = [...plans, ...generate(p, add(upcoming, 28), data)].find(
     (x) =>
       x.date > selected &&
       x.date >= today &&
@@ -351,7 +402,9 @@ function Dashboard(props: HomeProps) {
                 : done
                   ? "Завершено · " + dateLabel(selected)
                   : now
-                    ? "Сегодня по плану"
+                    ? available
+                      ? "Сегодня по плану"
+                      : "Сегодня"
                     : dateLabel(selected, true)}
             </span>
             <button className="circle" aria-label="Меню тренировки" onClick={() => open("options")}>
@@ -366,16 +419,21 @@ function Dashboard(props: HomeProps) {
                 : running
                   ? "Добавьте первое упражнение"
                   : paused
-                    ? "Возобновите план в профиле"
+                    ? resting
+                      ? "Сегодня отдыхаем. Серия сохранится."
+                      : "Возобновите план в профиле"
                     : day && !day.ids.length
-                      ? "Нет подходящих упражнений"
+                      ? "Дайте мышцам восстановиться"
                       : selected < p.start || selected > add(plans.at(-1)!.date, 6)
-                        ? "За пределами текущего плана"
+                        ? "День отдыха вне текущего блока"
                         : next
-                          ? "Далее · " + dateLabel(next.date) + " · " + next.title
+                          ? now
+                            ? "Время на восстановление"
+                            : "Далее · " + dateLabel(next.date) + " · " + next.title
                           : "Время на восстановление"}
             </p>
           </div>
+          {now && !done && !running && plan?.reason && <small>{plan.reason}</small>}
           <div className="facts">
             {!!ids.length && (
               <>
@@ -384,7 +442,9 @@ function Dashboard(props: HomeProps) {
                   {running
                     ? "В процессе"
                     : done
-                      ? Math.round(total(done).ms / 60000) + " мин"
+                      ? total(done).ms < 60000
+                        ? "Менее минуты"
+                        : Math.round(total(done).ms / 60000) + " мин"
                       : plan?.minutes + " мин"}
                 </span>
                 <i />
@@ -405,6 +465,10 @@ function Dashboard(props: HomeProps) {
               <button className="primary" onClick={() => report(done)}>
                 Результаты
                 <ArrowUpRight />
+              </button>
+            ) : resting || (now && !available && !paused) ? (
+              <button className="secondary" onClick={() => go("plan")}>
+                Посмотреть расписание
               </button>
             ) : paused ? (
               <button className="primary" onClick={() => go("profile")}>
@@ -444,6 +508,20 @@ function Dashboard(props: HomeProps) {
               </button>
             )}
           </div>
+          {!running && logged && logged.id !== done?.id && (
+            <button className="link" onClick={() => report(logged)}>
+              Результаты · {logged.title}
+            </button>
+          )}
+          {now && !running && next && (done || !available) && (
+            <button className="nextSession" onClick={() => open("next")}>
+              <span>
+                <small>Далее · {dateLabel(next.date, true)}</small>
+                {next.title} · {next.minutes} мин
+              </span>
+              <ChevronRight />
+            </button>
+          )}
         </article>
         <Week {...props} />
         <section className="panel content exercises">
@@ -485,6 +563,21 @@ function Dashboard(props: HomeProps) {
           )}
         </section>
         <aside className="stack">
+          {now && !!props.review?.ids.length && (
+            <section className="panel content stack">
+              <h2>Сверить рабочие веса?</h2>
+              <small>
+                Прошло четыре недели. Сравните комфортные подходы без проверки максимума. Можно
+                продолжать обычный план.
+              </small>
+              <button className="secondary" onClick={() => start(props.review)}>
+                Повторная калибровка
+              </button>
+              <button className="link" onClick={props.postpone}>
+                Напомнить через неделю
+              </button>
+            </section>
+          )}
           {!!ids.length && (
             <section className="panel content">
               <div className="between">
@@ -535,12 +628,50 @@ function Dashboard(props: HomeProps) {
           )}
         </aside>
       </div>
-      {detail && <Details id={detail} data={data} close={() => show("")} target={plan?.target} />}
+      {detail && (
+        <Details
+          id={detail}
+          data={data}
+          close={() => {
+            show("")
+            setPeek(undefined)
+          }}
+          target={peek?.target ?? plan?.target}
+          planTitle={peek?.title ?? (!running && !done ? plan?.title : undefined)}
+        />
+      )}
       {popup && (
-        <Modal title={popup === "body" ? "Основная нагрузка" : "Тренировка"} close={() => open("")}>
-          {popup === "body" ? (
+        <Modal
+          title={
+            popup === "next" && next
+              ? next.title
+              : popup === "body"
+                ? "Основная нагрузка"
+                : "Тренировка"
+          }
+          close={() => open("")}
+        >
+          {popup === "next" && next ? (
             <>
-              <Body selected={main} />
+              <small>
+                {dateLabel(next.date, true)} · {next.minutes} мин
+              </small>
+              {next.ids.map((id) => (
+                <ExRow
+                  key={id}
+                  id={id}
+                  target={next.target}
+                  click={() => {
+                    open("")
+                    setPeek(next)
+                    show(id)
+                  }}
+                />
+              ))}
+            </>
+          ) : popup === "body" ? (
+            <>
+              <Body zoom selected={main} />
               <div className="row wrap">
                 {main.map((g) => (
                   <button
@@ -559,7 +690,13 @@ function Dashboard(props: HomeProps) {
             </>
           ) : (
             <>
-              <button className="secondary" onClick={() => start()}>
+              <button
+                className="secondary"
+                onClick={() => {
+                  open("")
+                  start()
+                }}
+              >
                 <Plus />
                 {draft ? "Вернуться в тренировку" : "Свободная тренировка"}
               </button>
@@ -641,11 +778,16 @@ export function Plans(props: HomeProps) {
                           Результаты
                         </button>
                       ) : pause ? (
-                        <button className="secondary" onClick={() => go("profile")}>
-                          Управление паузой
-                        </button>
+                        data.settings?.restDays?.includes(date) ? (
+                          <p>День отдыха · серия сохраняется.</p>
+                        ) : (
+                          <button className="secondary" onClick={() => go("profile")}>
+                            Управление паузой
+                          </button>
+                        )
                       ) : ids.length ? (
                         <>
+                          {plan.reason && <small>{plan.reason}</small>}
                           <p>
                             Отдых {t.rest} с · Оставьте {t.rir} повтора в запасе
                           </p>
@@ -686,6 +828,7 @@ export function Plans(props: HomeProps) {
           id={detail}
           data={data}
           close={() => show("")}
+          planTitle={plans.find((s) => s.date === opened)?.title}
           target={plans.find((s) => s.date === opened)?.target}
         />
       )}

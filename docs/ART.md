@@ -2,7 +2,7 @@
 
 Контуры в `lib/anatomy.json` адаптированы из [react-native-body-highlighter 3.2.0](https://www.npmjs.com/package/react-native-body-highlighter/v/3.2.0), bodyFront и bodyBack. [Лицензия MIT](../public/anatomy-LICENSE.txt).
 
-Миниатюры в `public/movements.webp` из [Open Exercise Illustrations](https://github.com/hitmanrepo/open-exercise-illustrations/tree/2786aefa4b36a08faeca8114e0d1eb0af3ef6732), [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Кадры images/ID/end.webp уменьшены до 260 × 208, собраны в атлас 6 × 7. Индексация с нуля по строкам. Картинки сгенерированы, служат только для распознавания упражнения. Не использовать как руководство по технике. При отсутствии соответствия интерфейс показывает оборудование из исходного атласа IRONIX.
+Миниатюры в `public/movements.webp` из [Open Exercise Illustrations](https://github.com/hitmanrepo/open-exercise-illustrations/tree/2786aefa4b36a08faeca8114e0d1eb0af3ef6732), [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Кадры images/ID/end.webp уменьшены до 260 × 208, собраны в атлас 6 × 7. Индексация с нуля по строкам. Картинки сгенерированы, служат только для распознавания упражнения. Не использовать как руководство по технике. Старые координаты сохранены.
 
 | Ячейка | IRONIX | ID |
 | --- | --- | --- |
@@ -44,3 +44,16 @@
 ## Задняя проекция
 
 Вручную уточнены верхняя, средняя и нижняя части трапециевидной мышцы, зоны лопаток, веерообразные широчайшие мышцы и парные поясничные области. Ориентиры сверены по [StatPearls — Trapezius](https://www.ncbi.nlm.nih.gov/sites/books/NBK518994/) и [Kenhub — Latissimus dorsi](https://www.kenhub.com/en/library/anatomy/latissimus-dorsi-muscle). Схема служит для выбора группы «Спина». Она не показывает глубину слоёв и индивидуальные границы прикрепления. Передняя проекция сохранена.
+
+## Дополнительный атлас
+
+В `public/equipment-moves.webp` 6 × 6 ячеек по 260 × 208, индексы 42–76 в `lib/illustrations.json`. Последняя ячейка свободна. Старые координаты сохранены. Для части движений применяются отдельные кадры из нового атласа ниже. Для steps, close и wall использованы кадры hamstring-walkout, knee-push-up и wall-slides. У остальных движений ID соответствует имени папки в том же источнике CC0 выше. Кадр end, кроме incline-dumbbell-press (start). Изображения показывают тип движения, ширину хвата и технику по ним не определяют.
+
+Проверка оборудования по [Life Fitness Insignia](https://support.lifefitness.com/hc/en-us/articles/360043013553-Life-Fitness-Insignia-Series) и [Hammer Strength High Row](https://shop.lifefitness.com/products/hammer-strength-iso-lateral-high-row). Группы сопоставлены с метаданными библиотеки CC0. Уровень — фильтр приложения, не медицинское заключение.
+
+## Обновление миниатюр
+
+- Оборудование привязано к неизменяемому индексу в [gear-art.json](../lib/gear-art.json). В исходном `gear.webp` оставлены 14 используемых ячеек. Новый `gear-machines.webp` содержит 4 × 5 ячеек по 298 × 298 px. В ячейках 0–17 расположены тренажёры 15–32, в 18 — горизонтальная скамья для индекса 2. Ячейка 19 резервная. Наклонная скамья имеет отдельный индекс 29.
+- Для десяти движений [movement-detail.json](../lib/movement-detail.json) имеет приоритет над [illustrations.json](../lib/illustrations.json). В `movement-detail.webp` расположены 5 × 2 кадра по 325 × 260 px. Это dbrow, kick, dbcalf, resist, fist, dbbench, bench, incline-bench-press, barcurl и floor. ID и исходные координаты остальных движений не менялись.
+- Два новых атласа собраны для IRONIX из оригинальных генераций OpenAI ImageGen по визуальным образцам проекта. Для упаковки и кодирования WebP использован Sharp. Эти миниатюры служат только для распознавания движения и оборудования. Точность техники и конструкции тренажёров эксперт не подтверждал.
+- В `npm run test:ui` сценарий [night.mjs](../tests/night.mjs) собирает обзорные листы из фактических миниатюр интерфейса в `test-results/night/gear-all.png` и `test-results/night/poses-all.png`.

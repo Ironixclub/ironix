@@ -1,12 +1,39 @@
+import { GuideDetails, Mentor } from "./Mentor"
+import type { Movement } from "@/lib/model"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { X, ChevronRight, Search, Check, Plus, ArrowRightLeft } from "lucide-react"
-import { catalog, exercise, groups, muscles, gear, levels, type Muscle } from "@/lib/catalog"
+import { goals, catalog, exercise, groups, muscles, gear, levels, type Muscle } from "@/lib/catalog"
 import { type Target, type Workout, type Data, dateLabel } from "@/lib/model"
 import { allowed } from "@/lib/program"
-import { last } from "@/lib/training"
+import { baseline, pair, working, last } from "@/lib/training"
+import gearArt from "@/lib/gear-art.json"
+import details from "@/lib/movement-detail.json"
 import atlas from "@/lib/illustrations.json"
 import { countExercises } from "@/lib/model"
 import { Body } from "./Body"
+export function VolumeInfo() {
+  const [opened, set] = useState(false)
+  return (
+    <>
+      <button className="volumeHelp" aria-label="Как считается объём" onClick={() => set(true)}>
+        ⓘ
+      </button>
+      {opened && (
+        <Modal title="Объём" close={() => set(false)}>
+          <p>
+            Суммируем записанный вес каждого подхода, умноженный на повторения. Для парных гантелей
+            берём вес одной. Например, 15 кг × 8 = 120 кг.
+          </p>
+          <p>
+            Разминка входит в объём и повторы, но не в рабочие рекорды. Массу тела не прибавляем. Старые
+            записи не пересчитываем.
+          </p>
+          <small>Показатель журнала не измеряет затраты калорий.</small>
+        </Modal>
+      )}
+    </>
+  )
+}
 export function Modal({
   title,
   close,
@@ -44,23 +71,48 @@ export function Modal({
   )
 }
 export function Gear({ i }: { i: number }) {
+  const [image, index] = gearArt[String(i) as keyof typeof gearArt]
+  const cell = Number(index),
+    columns = 4,
+    rows = image === "gear" ? 4 : 5
   return (
     <span
       role="img"
       aria-label={gear[i]}
       className="gear"
-      style={{ backgroundPosition: ((i % 4) * 100) / 3 + "% " + (Math.floor(i / 4) * 100) / 3 + "%" }}
+      style={{
+        backgroundImage: "url(/" + image + ".webp)",
+        backgroundSize: columns * 100 + "% " + rows * 100 + "%",
+        backgroundPosition:
+          ((cell % columns) * 100) / (columns - 1) +
+          "% " +
+          (Math.floor(cell / columns) * 100) / (rows - 1) +
+          "%",
+      }}
     />
   )
 }
 export function Illustration({ id }: { id: string }) {
+  const detail = (details as Record<string, number>)[id]
+  if (detail !== undefined)
+    return (
+      <span
+        className="pose detailPose"
+        aria-hidden="true"
+        style={{ backgroundPosition: (detail % 5) * 25 + "% " + Math.floor(detail / 5) * 100 + "%" }}
+      />
+    )
   const index = (atlas as Record<string, number>)[id]
-  if (index === undefined) return <Gear i={exercise(id).equipment[0]} />
+  const extra = index >= 42
+  const cell = extra ? index - 42 : index
   return (
     <span
-      className="pose"
+      className={extra ? "pose extraPose" : "pose"}
       aria-hidden="true"
-      style={{ backgroundPosition: (index % 6) * 20 + "% " + (Math.floor(index / 6) * 100) / 6 + "%" }}
+      style={{
+        backgroundPosition:
+          (cell % 6) * 20 + "% " + (Math.floor(cell / 6) * 100) / (extra ? 5 : 6) + "%",
+      }}
     />
   )
 }
@@ -70,8 +122,10 @@ export function ExRow({
   click,
   action,
   previous,
+  note,
 }: {
   id: string
+  note?: string
   previous?: Workout
   target?: Target
   click: () => void
@@ -86,15 +140,16 @@ export function ExRow({
         <b>{e.name}</b>
         <small>
           {muscles[e.main]} ·{" "}
-          {target
-            ? target.sets + " × " + target.low + "–" + target.high + " повт."
-            : e.equipment.map((i) => gear[i]).join(", ")}
+          {note ??
+            (target
+              ? target.sets + " × " + target.low + "–" + target.high + " повт."
+              : e.equipment.map((i) => gear[i]).join(", "))}
         </small>
         {prev && !prev.pain && (
           <small>
             Ранее ·{" "}
             {prev.sets
-              .filter((s) => s.done)
+              .filter((s) => s.done && !s.warmup)
               .map((s) => s.kg + " кг × " + s.reps)
               .join(" / ")}
           </small>
@@ -107,26 +162,74 @@ export function ExRow({
 function scrollToTitle(node: HTMLDivElement | null) {
   node?.closest("dialog")?.scrollTo(0, 0)
 }
-export function alternatives(data: Data, current: string, exclude: string[]) {
-  const p = data.settings?.profile,
-    e = exercise(current)
-  return catalog.filter(
-    (a) =>
-      !data.settings?.blocked?.includes(a.id) &&
-      a.id !== current &&
-      !exclude.includes(a.id) &&
-      a.main === e.main &&
-      (!p || allowed(a, p)),
+const patterns = [
+  [
+    "bench",
+    "dbbench",
+    "floor",
+    "push",
+    "machine",
+    "smith-machine-bench-press",
+    "incline-bench-press",
+    "incline-dumbbell-press",
+    "plate-loaded-incline-chest-press",
+  ],
+  ["fly", "pec-deck", "cable-fly-low-to-high"],
+  ["press", "shoulder-press-machine"],
+  ["lateral", "machine-lateral-raise", "cable-lateral-raise"],
+  ["face", "reverse-pec-deck"],
+  ["row", "dbrow", "chest-supported-dumbbell-row", "chest-supported-t-bar-row"],
+  ["pulldown", "pull", "machine-high-row"],
+  ["legs", "smith", "squat", "goblet", "air", "hack-squat"],
+  ["rdl", "hinge"],
+  ["legcurl", "seated-leg-curl", "standing-leg-curl-machine"],
+  ["curl", "barcurl", "resist", "hammer", "machine-preacher-curl", "cable-curl"],
+  ["kick", "machine-triceps-extension", "rope", "cable-overhead-triceps-extension"],
+  ["crunch", "machine-abdominal-crunch", "cable-crunch"],
+  ["calves", "dbcalf", "standing-calf-raise-machine"],
+  ["abduction", "hip-abduction-machine"],
+]
+const similar = (a: string, b: string) => patterns.some((ids) => ids.includes(a) && ids.includes(b))
+export function swapReason(id: string, other: string) {
+  return (
+    (similar(id, other) ? "Похожее движение" : "Та же основная группа") +
+    " · " +
+    exercise(other)
+      .equipment.map((i) => gear[i])
+      .join(", ")
   )
 }
+export function alternatives(data: Data, current: string, exclude: string[], light = false) {
+  const p = data.settings?.profile,
+    e = exercise(current)
+  return catalog
+    .filter(
+      (a) =>
+        !data.settings?.blocked?.includes(a.id) &&
+        a.id !== current &&
+        !exclude.includes(a.id) &&
+        a.main === e.main &&
+        (!light || a.level === 0) &&
+        (!p || allowed(a, p)),
+    )
+    .sort(
+      (a, b) => Number(similar(current, b.id)) - Number(similar(current, a.id)) || a.level - b.level,
+    )
+}
 export function Details({
+  movement,
+  planTitle,
   id,
   close,
   data,
   target,
   choose,
+  light,
   exclude = [],
 }: {
+  movement?: Movement
+  planTitle?: string
+  light?: boolean
   id: string
   close: () => void
   data: Data
@@ -134,10 +237,20 @@ export function Details({
   exclude?: string[]
   choose?: (id: string) => void
 }) {
+  const [mentor, ask] = useState(false)
   const [current, set] = useState(id),
     e = exercise(current),
     w = last(data.history, current)
-  const alt = alternatives(data, current, exclude)
+  const profile = data.settings?.profile
+  const base = baseline(data, current)
+  const entry = base?.items.find((x) => x.id === current)
+  const calibrated =
+    base?.calibration &&
+    entry &&
+    !entry.pain &&
+    (!pair(current) || entry.perDumbbell) &&
+    entry.sets.some(working)
+  const alt = alternatives(data, current, exclude, light)
   return (
     <Modal title="Об упражнении" close={close}>
       <div key={current} className="stack" ref={scrollToTitle}>
@@ -157,30 +270,42 @@ export function Details({
             {target.rir} повт.
           </div>
         )}
+        <button className="secondary" onClick={() => ask(true)}>
+          Наставник
+        </button>
+        {mentor && (
+          <Mentor
+            key={current}
+            id={current}
+            settings={data.settings}
+            m={id === current ? movement : undefined}
+            close={() => ask(false)}
+          />
+        )}
+        {planTitle && current === id && profile && (
+          <details className="technique">
+            <summary>Почему это упражнение?</summary>
+            <p>
+              «{planTitle}» · {goals[profile.goal]}. {muscles[e.main]} —{" "}
+              {profile.focus.includes(e.main) ? "ваш приоритет" : "одна из групп дня"}. Уровень
+              упражнения подходит для вашего опыта. В профиле есть нужный инвентарь.
+            </p>
+            <p>
+              {calibrated
+                ? "Есть рабочие результаты калибровки для стартового веса."
+                : entry && !entry.pain && (!pair(current) || entry.perDumbbell)
+                  ? "Есть предыдущие рабочие подходы для сравнения."
+                  : "Совместимого рабочего веса пока нет."}
+            </p>
+          </details>
+        )}
         <p>
           Основная группа — {muscles[e.main].toLowerCase()}.
           {e.secondary.length > 0 &&
             " Также работают " + e.secondary.map((g) => muscles[g].toLowerCase()).join(", ") + "."}
         </p>
         <small>Иллюстрация для поиска упражнения. Технику уточните у тренера.</small>
-        <details className="technique">
-          <summary>Техника и частые ошибки</summary>
-          <p>Контролируйте движение, избегайте рывков и задержки дыхания. При боли остановитесь.</p>
-          <a
-            href="https://www.mayoclinic.org/healthy-lifestyle/fitness/in-depth/weight-training/art-20045842"
-            target="_blank"
-            rel="noreferrer"
-          >
-            Общие принципы · Mayo Clinic ↗
-          </a>
-          <a
-            href="https://www.acefitness.org/resources/everyone/exercise-library/"
-            target="_blank"
-            rel="noreferrer"
-          >
-            Библиотека упражнений · ACE ↗
-          </a>
-        </details>
+        <GuideDetails id={current} />
         {e.video && <video controls src={e.video} />}
         {w && (
           <div>
@@ -188,7 +313,7 @@ export function Details({
             <p>
               {w.items
                 .find((m) => m.id === current)
-                ?.sets.filter((s) => s.done)
+                ?.sets.filter((s) => s.done && !s.warmup)
                 .map((s) => s.kg + " кг × " + s.reps)
                 .join(" / ") || "Без подходов"}
             </p>
@@ -215,11 +340,13 @@ export function Details({
   )
 }
 export function Library({
+  light,
   data,
   choose,
   exclude = [],
 }: {
   data: Data
+  light?: boolean
   choose?: (id: string) => void
   exclude?: string[]
 }) {
@@ -232,6 +359,7 @@ export function Library({
   const words = normalize(query).split(/\s+/)
   const result = catalog.filter(
     (e) =>
+      (!light || e.level === 0) &&
       (!(choose || mine) || !data.settings?.blocked?.includes(e.id)) &&
       (!choose || ![e.main, ...e.secondary].some((g) => data.settings?.profile.avoid.includes(g))) &&
       (equipment === "" || e.equipment.includes(Number(equipment))) &&
@@ -307,7 +435,11 @@ export function Library({
             open={typeof window !== "undefined" && window.innerWidth > 800}
           >
             <summary>Выбрать на карте</summary>
-            <Body selected={filter ? [filter] : []} toggle={(m) => setFilter(m === filter ? "" : m)} />
+            <Body
+              zoom
+              selected={filter ? [filter] : []}
+              toggle={(m) => setFilter(m === filter ? "" : m)}
+            />
             <small className="text-center">
               {filter ? muscles[filter] : "Выберите основную группу мышц"}
             </small>
@@ -332,7 +464,14 @@ export function Library({
         {!result.length && <p>Ничего не найдено. Измените поиск или фильтры.</p>}
       </div>
       {detail && (
-        <Details id={detail} data={data} close={() => show("")} choose={choose} exclude={exclude} />
+        <Details
+          id={detail}
+          data={data}
+          close={() => show("")}
+          choose={choose}
+          light={light}
+          exclude={exclude}
+        />
       )}
     </div>
   )

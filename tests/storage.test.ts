@@ -1,4 +1,4 @@
-import { empty, starter } from "../lib/model"
+import { empty, starter, mergeMeasurement, parseMeasurement } from "../lib/model"
 import { createWorkout, movement } from "../lib/training"
 import { target } from "../lib/program"
 import { validRecord } from "../lib/validation"
@@ -55,4 +55,104 @@ test("guest alpha drafts allow partial entry and reject malformed completed sets
   move.id = "missing"
   assert.equal(decode(), null)
   assert.equal(validRecord("workout:" + draft.id, draft), false)
+})
+
+test("local snapshots and sync validate new fields without changing old profile choices", () => {
+  const date = "2026-12-17"
+  const profile = {
+    ...starter(date),
+    name: "Тест",
+    age: 28,
+    height: 172,
+    weight: 70,
+    goal: 5,
+    style: "groups" as const,
+    gear: [15, 32],
+    regions: ["Колено" as const],
+    elbow: true,
+    focus: ["chest" as const],
+    otherGear: "Скамья",
+  }
+  const settings = {
+    profile,
+    archive: [],
+    pauses: [],
+    restDays: [date],
+    remindAfter: date,
+    blocked: ["bench"],
+  }
+  const data = { ...empty(), settings }
+  const m = movement(data, "seated-leg-curl", target(profile))
+  m.kgStep = 1.25
+  Object.assign(m.sets[0], { kg: "12,5", reps: "10", done: true, warmup: true })
+  const draft = { ...createWorkout(data, date), calibration: true, repeat: true, items: [m] }
+  const raw = JSON.stringify({ data, draft, pending: [] })
+  const saved = decodeSnapshot(raw, "guest")
+  assert.deepEqual(saved?.data.settings, settings)
+  assert.deepEqual(saved?.draft?.items, [m])
+  assert.ok(validRecord("settings", settings))
+  assert.ok(validRecord("workout:" + draft.id, { ...draft, end: Date.now() }))
+  assert.equal(decodeSnapshot(raw.replace('"warmup":true', '"warmup":"true"'), "guest"), null)
+  assert.equal(
+    validRecord("settings", { ...settings, profile: { ...profile, regions: ["chest"] } }),
+    false,
+  )
+  assert.equal(validRecord("workout:" + draft.id, { ...draft, end: Date.now(), light: "false" }), false)
+})
+
+test("draft saves the exact plan and partial input separately, legacy records need neither", () => {
+  const date = "2026-12-16",
+    profile = starter(date)
+  const data = { ...empty(), settings: { profile, archive: [], pauses: [] } }
+  const m = movement(data, "bench", target(profile))
+  const draft = {
+    ...createWorkout(data, date),
+    items: [m],
+    entry: { id: "bench", index: 0, kg: "12,", reps: "8" },
+  }
+  const decode = () => decodeSnapshot(JSON.stringify({ data, draft, pending: [] }), "guest")
+  assert.deepEqual(decode()?.draft?.entry, draft.entry)
+  assert.deepEqual(decode()?.draft?.items[0].plan, m.plan)
+  assert.equal(decode()?.draft?.items[0].sets[0].done, false)
+  m.plan![0].reps = 0
+  assert.equal(decode(), null)
+  assert.equal(
+    validRecord("workout:" + draft.id, { ...draft, end: Date.now(), entry: undefined }),
+    false,
+  )
+  delete m.plan
+  m.sets.forEach((s) => delete s.slot)
+  const old = { ...draft, entry: undefined }
+  assert.deepEqual(
+    decodeSnapshot(JSON.stringify({ data, draft: old, pending: [] }), "guest")?.draft?.items,
+    [m],
+  )
+})
+
+test("daily measurements preserve existing fields, percentages and legacy profiles", () => {
+  const date = "2026-12-17",
+    profile = { ...starter(date), elbow: true, regions: ["Колено" as const] }
+  const data = {
+    ...empty(),
+    settings: { profile, archive: [], pauses: [] },
+    measurements: [{ date, weight: 80, hip: 90 }],
+  }
+  const load = () => decodeSnapshot(JSON.stringify({ data, pending: [] }), "guest")!
+  assert.deepEqual(load().data.settings!.profile, profile)
+  for (const v of ["18,25", "18.25"]) assert.equal(parseMeasurement("bodyFat", v), 18.25)
+  for (const v of ["0", "-1", "100", "0,", "1e1", "", "12..5"])
+    assert.equal(parseMeasurement("bodyFat", v), undefined)
+  let rows = mergeMeasurement(data.measurements, { date, bodyFat: 18.25 })
+  rows = mergeMeasurement(rows, { date, weight: 81 })
+  rows = mergeMeasurement(rows, { date, bodyFat: 18.5, weight: undefined })
+  rows = mergeMeasurement(rows, { date: "2026-12-16", chest: 99 })
+  assert.deepEqual(rows[0], { date, weight: 81, hip: 90, bodyFat: 18.5 })
+  assert.equal(rows.length, 2)
+  assert.ok(validRecord("measurement:" + date, rows[0]))
+  assert.ok(!validRecord("measurement:" + date, { date, bodyFat: 100 }))
+  assert.deepEqual(
+    decodeSnapshot(JSON.stringify({ data: { ...data, measurements: rows }, pending: [] }), "guest")!
+      .data.measurements,
+    rows,
+  )
 })

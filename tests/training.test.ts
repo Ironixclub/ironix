@@ -1,14 +1,32 @@
+import gearArt from "../lib/gear-art.json"
+import details from "../lib/movement-detail.json"
+import atlas from "../lib/illustrations.json"
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { add, starter, empty, type Workout, type Data } from "../lib/model"
-import { catalog, exercise, groups } from "../lib/catalog"
-import { calibration, generate, streak, target } from "../lib/program"
+import { gear, bodyweight, catalog, exercise, groups } from "../lib/catalog"
+import {
+  calibration,
+  generate,
+  formatChoice,
+  exampleWeek,
+  repeatDue,
+  repeatPlan,
+  recoveryReason,
+  streak,
+  target,
+} from "../lib/program"
 import {
   correctSet,
   totals,
   createWorkout,
+  fatiguePreview,
   validEntry,
   entryIssue,
+  comparison,
+  stepValue,
+  resizeWorkingSets,
+  peak,
   movement,
   recommend,
   records,
@@ -188,4 +206,500 @@ test("set feedback matches entry bounds and tolerates zero additional weight", (
     assert.match(entryIssue(m, { ...s, reps }), /Повторения/)
   assert.equal(entryIssue(m, { ...s, kg: "1500", reps: "999" }), "")
   assert.equal(entryIssue({ ...m, id: "push" }, { ...s, kg: "0" }), "")
+})
+
+test("equipment indices, image bounds and load units are stable", () => {
+  assert.equal(gear[14], "Свой вес")
+  assert.equal(new Set(Object.values(atlas)).size, catalog.length)
+  for (const e of catalog) {
+    const index = atlas[e.id as keyof typeof atlas]
+    assert.ok(index >= 0 && index < 77, e.id)
+    assert.ok(e.equipment.every((i) => gear[i]))
+    if (e.equipment.some((i) => i >= 15)) assert.equal(bodyweight(e.id), false)
+  }
+})
+test("rotations cover one to seven days and restrictions take precedence", () => {
+  const data = fixture()
+  for (let count = 1; count <= 7; count++) {
+    const days = Array.from({ length: count }, (_, i) => i)
+    const profiles = (["full", "split", "ppl", "groups", "auto"] as const).map((style) => ({
+      ...athlete,
+      style,
+      days,
+    }))
+    const plans = profiles.map((p) => generate(p, today, data))
+    for (const plan of plans) {
+      assert.equal(plan.length, count * 4)
+      if (count === 1) assert.equal(plan[0].title, "Всё тело")
+    }
+    if (count >= 4)
+      assert.equal(
+        new Set(plans.slice(0, 4).map((list) => JSON.stringify(list.map((d) => d.ids)))).size,
+        4,
+      )
+  }
+  const limited = { ...athlete, focus: ["chest" as const], avoid: ["chest" as const] }
+  for (const plan of generate(limited, today, data))
+    for (const id of plan.ids)
+      assert.ok(![exercise(id).main, ...exercise(id).secondary].includes("chest"))
+  assert.equal(target({ ...athlete, goal: 5 }).rir, 3)
+})
+
+test("warmups stay in volume without generating a working weight, PR or approval", () => {
+  const w = logged(),
+    m = w.items[0],
+    data = fixture()
+  data.history = [w]
+  m.sets.unshift({ ...m.sets[0], kg: "60", warmup: true })
+  assert.equal(peak(w, m.id), 50)
+  assert.equal(total(w).volume, 2520)
+  assert.equal(recommend(m, athlete).kg, 50)
+  assert.equal(movement(data, m.id, m.target).sets[0].kg, "50")
+  m.sets[1].warmup = true
+  assert.equal(recommend(m, athlete).kg, undefined)
+  m.sets.forEach((s) => (s.warmup = true))
+  assert.equal(peak(w, m.id), 0)
+  assert.equal(movement(data, m.id, m.target).sets[0].kg, "")
+  assert.equal(stepValue("12,5", "kg", 1.25), "13,75")
+  assert.equal(stepValue("999", "reps", 1), "999")
+})
+
+test("repeat comparison requires approval and invalidates corrections", () => {
+  const data = fixture(),
+    before = logged(add(today, -30))
+  const p = { ...athlete, start: before.date, name: "Тест" }
+  data.settings!.profile = p
+  data.history = [before]
+  assert.equal(repeatDue(data, today), true)
+  const session = createWorkout(data, today, repeatPlan(p, today, data))
+  session.started = before.started + 1
+  assert.equal(session.planned, undefined)
+  const m = session.items[0]
+  assert.equal(m.sets[0].kg, "")
+  for (const s of m.sets) Object.assign(s, { done: true, kg: "45", reps: "10", rir: "3" })
+  m.stable = true
+  data.history.unshift(session)
+  assert.equal(repeatDue(data, today), false)
+  assert.equal(comparison(data, session, m)?.eligible, true)
+  assert.equal(movement(data, m.id, target(p)).sets[0].kg, "50")
+  data.approvals.push({ exercise: m.id, kg: 45, workout: session.id, reference: before.id })
+  assert.equal(movement(data, m.id, target(p)).sets[0].kg, "45")
+  assert.equal(movement(data, m.id, target(p)).plan![0].source, "review")
+  data.history[0] = correctSet(session, m.id, 0, "55", "10")
+  assert.equal(movement(data, m.id, target(p)).sets[0].kg, "50")
+  assert.equal(data.settings!.profile.start, before.date)
+})
+test("fatigue, a break and rest days do not enable approved increases", () => {
+  const data = fixture(),
+    w = logged(add(today, -10))
+  data.history = [w]
+  data.approvals = [{ exercise: "bench", kg: 52, workout: w.id }]
+  assert.ok(recoveryReason(data, today))
+  const plan = generate(athlete, today, data)[0]
+  assert.equal(plan.target.rir, 3)
+  const light = createWorkout(data, today, plan, true)
+  assert.equal(light.items[0].sets.length, 1)
+  assert.equal(light.items[0].sets[0].kg, "50")
+  assert.equal(recommend(light.items[0], athlete).kg, undefined)
+  assert.equal(data.settings?.profile, athlete)
+  data.history = [logged()]
+  data.settings!.restDays = [add(today, 2)]
+  assert.equal(streak(data, add(today, 3)), 1)
+})
+
+test("scheduled recovery with a single machine is not a missed session", () => {
+  const data = fixture()
+  const p = { ...athlete, name: "Тест", gear: [15], days: [0, 1, 2, 3, 4, 5, 6] }
+  data.settings!.profile = p
+  const day = generate(p, today, data)[0]
+  const w = createWorkout(data, today, day)
+  Object.assign(w.items[0].sets[0], { done: true, kg: "12", reps: "10" })
+  data.history = [w]
+  const plan = generate(p, add(today, 2), data)
+  assert.equal(plan[1].ids.length, 0)
+  assert.ok(plan[2].ids.length)
+  assert.equal(streak(data, add(today, 2)), 1)
+  assert.equal(recoveryReason(data, add(today, 2)), "")
+  assert.equal(streak(data, add(today, 3)), 0)
+})
+test("goals keep their numeric meaning and equipment increments cap recommendations", () => {
+  const data = fixture()
+  const plans = [0, 1, 2, 3, 4, 5].map(
+    (goal) => generate({ ...athlete, name: "Тест", days: [2], goal, focus: ["back"] }, today, data)[0],
+  )
+  assert.equal(plans[1].target.high, 8)
+  assert.equal(plans[4].target.high, 12)
+  assert.equal(plans[5].target.sets, 2)
+  assert.ok(plans.every((plan) => plan.title === "Всё тело" && plan.ids.length >= 2))
+  const m = logged().items[0]
+  m.kgStep = 5
+  assert.equal(recommend(m, athlete).kg, undefined)
+  m.kgStep = 2.5
+  assert.equal(recommend(m, athlete).kg, 50)
+})
+
+test("goals are per working set and independent of recorded outcomes", () => {
+  const data = fixture()
+  const previous = logged(add(today, -2))
+  const m = previous.items[0]
+  for (const [i, kg] of ["20", "17,5", "15"].entries())
+    Object.assign(m.sets[i], { kg, reps: String(9 + i), rir: "3", effort: "Умеренно" })
+  m.sets.unshift({ ...m.sets[0], kg: "5", warmup: true })
+  data.history = [previous]
+  const current = movement(data, m.id, target(athlete))
+  assert.deepEqual(
+    current.plan!.map((g) => [g.kg, g.reps, g.previous?.reps, g.progression]),
+    [
+      [20, 10, "9", "reps"],
+      [17.5, 11, "10", "reps"],
+      [15, 12, "11", "reps"],
+    ],
+  )
+  const snapshot = structuredClone(current.plan)
+  const w = { ...logged(), started: previous.started + 1, items: [current] }
+  assert.equal(total(w).volume, 0)
+  assert.equal(peak(w, m.id), 0)
+  Object.assign(current.sets[0], { done: true, reps: "8" })
+  assert.equal(total(w).volume, 160)
+  assert.deepEqual(current.plan, snapshot)
+  const corrected = correctSet(w, m.id, 0, "22,5", "8")
+  assert.deepEqual(corrected.items[0].plan, snapshot)
+  assert.equal(total(corrected).volume, 180)
+  data.history.unshift(corrected)
+  const next = movement(data, m.id, target(athlete))
+  assert.equal(next.plan![0].previous?.kg, "22,5")
+  assert.equal(next.plan![0].kg, 20)
+  assert.equal(next.plan![0].progression, "blocked")
+  assert.equal(recommend(corrected.items[0], athlete).kg, undefined)
+})
+test("new, unknown-unit, calibrated and blocked movements use distinct sources", () => {
+  const data = fixture(),
+    t = target(athlete)
+  const first = movement(data, "curl", t)
+  assert.equal(first.plan!.length, t.sets)
+  assert.equal(first.plan![0].kg, undefined)
+  assert.equal(first.plan![0].reps, t.low)
+  const w = logged()
+  w.items = [first]
+  w.calibration = true
+  Object.assign(first.sets[0], { done: true, kg: "12,5", reps: "9" })
+  data.history = [w]
+  assert.equal(movement(data, "bench", t).plan![0].kg, undefined)
+  const calibrated = movement(data, "curl", t)
+  assert.equal(calibrated.plan![0].source, "calibration")
+  assert.equal(calibrated.plan![0].kg, 12.5)
+  assert.equal(calibrated.plan![0].reps, 9)
+  assert.equal(calibrated.plan![0].progression, "blocked")
+  data.settings!.blocked = ["curl"]
+  assert.equal(movement(data, "curl", t).plan![0].kg, undefined)
+  data.settings!.blocked = []
+  delete first.perDumbbell
+  delete first.plan
+  first.sets.forEach((s) => delete s.slot)
+  const legacy = movement(data, "curl", t)
+  assert.equal(legacy.plan![0].source, "first")
+  assert.equal(legacy.plan![0].previous, undefined)
+  assert.equal(legacy.plan![0].kg, undefined)
+  assert.equal(first.sets[0].kg, "12,5")
+})
+test("confirmed weight changes reset repetitions, an excessive step never applies", () => {
+  const data = fixture(),
+    t = target(athlete),
+    w = logged()
+  const m = w.items[0]
+  data.history = [w]
+  m.kgStep = 2.5
+  assert.equal(movement(data, m.id, t).plan![0].kg, 50)
+  data.approvals = [{ exercise: m.id, workout: w.id, kg: 52.5 }]
+  const approved = movement(data, m.id, t)
+  assert.ok(
+    approved.plan!.every((g) => g.kg === 52.5 && g.reps === t.low && g.progression === "approved"),
+  )
+  m.kgStep = 5
+  data.approvals[0].kg = 55
+  assert.ok(movement(data, m.id, t).plan!.every((g) => g.kg === 50))
+})
+test("missing evidence, hard or incomplete work and lighter days block rep progression", () => {
+  for (const condition of [
+    "hard",
+    "light",
+    "rir",
+    "technique",
+    "unfinished",
+    "miss",
+    "beginner",
+    "minor",
+    "break",
+    "limits",
+  ]) {
+    const data = fixture(),
+      w = logged(),
+      m = w.items[0]
+    data.history = [w]
+    const p = { ...athlete }
+    data.settings!.profile = p
+    m.sets.forEach((s) => Object.assign(s, { reps: "10", rir: "3" }))
+    if (condition === "hard") m.sets[0].effort = "Тяжело"
+    if (condition === "light") w.light = true
+    if (condition === "rir") m.sets[0].rir = ""
+    if (condition === "technique") m.stable = false
+    if (condition === "unfinished") m.sets[2].done = false
+    if (condition === "miss") m.plan![0].reps = 11
+    if (condition === "beginner") p.level = 0
+    if (condition === "minor") p.age = 16
+    if (condition === "limits") p.limitations = "Ограничение"
+    const next = movement(data, m.id, target(p, condition === "break"))
+    assert.ok(
+      next.plan!.every((g) => g.progression === "blocked" && g.reps <= 10 && g.kg === 50),
+      condition,
+    )
+    if (condition === "hard") assert.equal(next.target.sets, 2)
+    if (["hard", "light", "break"].includes(condition)) assert.equal(next.plan![0].reps, 8)
+  }
+})
+
+test("resizing preserves completed work, warmups, original targets and unique plan slots", () => {
+  const m = logged().items[0]
+  const plan = structuredClone(m.plan)
+  m.sets[2].done = false
+  m.sets.unshift({ ...m.sets[0], warmup: true, slot: undefined })
+  const facts = m.sets.filter((s) => s.done)
+  m.sets = resizeWorkingSets(m, 1)
+  assert.deepEqual(m.sets, facts)
+  m.sets = resizeWorkingSets(m, 4)
+  assert.deepEqual(
+    m.sets.filter((s) => s.done),
+    facts,
+  )
+  assert.deepEqual(
+    m.sets.filter((s) => !s.warmup).map((s) => s.slot),
+    [0, 1, 2, undefined],
+  )
+  assert.deepEqual(m.plan, plan)
+  assert.equal(recommend(m, athlete).kg, undefined)
+})
+
+test("extra unplanned 30 kg after a shortened 20/20 session never authorizes 20/20/30", () => {
+  const data = fixture()
+  const start = "2026-12-15"
+  const p = {
+    ...athlete,
+    name: "Тест",
+    style: "full" as const,
+    goal: 0,
+    days: [1, 4],
+    start,
+    gear: [1, 2, 3, 8],
+    level: 1,
+  }
+  data.settings!.profile = p
+  const session = (date: string) => {
+    const plan = generate(p, date, data).find((x) => x.date === date)!
+    assert.ok(plan.ids.includes("bench"))
+    const w = createWorkout(data, date, plan)
+    w.started = Date.parse(date)
+    return w
+  }
+  const finish = (w: Workout, loads: number[], hard = false) => {
+    const m = w.items.find((x) => x.id === "bench")!
+    m.sets.forEach((s, i) =>
+      Object.assign(s, {
+        kg: String(loads[i]),
+        done: true,
+        reps: "10",
+        rir: hard ? "1" : "3",
+        effort: hard ? "Тяжело" : "Умеренно",
+      }),
+    )
+    w.items = [m]
+    w.end = w.started + 1000
+    data.history.unshift(w)
+  }
+  finish(session(start), [20, 20, 20], true)
+  const second = session(add(start, 3)),
+    m = second.items.find((x) => x.id === "bench")!
+  assert.deepEqual(
+    m.plan!.map((g) => g.kg),
+    [20, 20],
+  )
+  m.sets = resizeWorkingSets(m, 3)
+  assert.equal(m.sets[2].slot, undefined)
+  finish(second, [20, 20, 30])
+  const next = session(add(start, 7)).items.find((x) => x.id === "bench")!
+  assert.equal(m.sets[2].kg, "30")
+  assert.deepEqual(data.approvals, [])
+  assert.deepEqual(
+    next.plan!.map((g) => g.kg),
+    [20, 20, 20],
+  )
+  assert.equal(next.plan![2].previous?.kg, "30")
+  assert.match(next.plan![2].reason, /превышение|дополнительн/i)
+})
+
+test("an extra after warmup, corrections and skipped slots cannot promote a personal record", () => {
+  const data = fixture(),
+    w = logged(),
+    m = w.items[0]
+  data.history = [w]
+  m.plan!.forEach((g, i) => {
+    g.kg = [25, 22, 20][i]
+    m.sets[i].kg = String(g.kg)
+  })
+  m.sets[1].done = false
+  m.sets.unshift({ ...m.sets[0], warmup: true, kg: "7", slot: undefined })
+  m.sets = resizeWorkingSets(m, 5)
+  Object.assign(m.sets[4], { done: true, kg: "35" })
+  m.sets = resizeWorkingSets(m, 3)
+  m.sets = resizeWorkingSets(m, 5)
+  assert.equal(m.sets.at(-1)?.kg, "20")
+  data.history[0] = correctSet(
+    w,
+    m.id,
+    m.sets.findIndex((s) => s.slot === 2),
+    "30",
+    "12",
+  )
+  const next = movement(data, m.id, { ...target(athlete), sets: 4 })
+  assert.deepEqual(
+    next.plan!.map((g) => g.kg),
+    [25, 22, 20, 20],
+  )
+  assert.equal(next.plan![1].previous, undefined)
+  assert.equal(next.plan![2].previous?.kg, "30")
+  assert.equal(recommend(m, athlete).kg, undefined)
+})
+test("legacy extras are capped, orphaned extras cannot set a first weight", () => {
+  const data = fixture(),
+    w = logged(),
+    m = w.items[0]
+  data.history = [w]
+  delete m.plan
+  m.sets.forEach((s) => delete s.slot)
+  m.target = { ...m.target, sets: 2 }
+  m.sets[2].kg = "80"
+  assert.deepEqual(
+    movement(data, m.id, target(athlete)).plan!.map((g) => g.kg),
+    [50, 50, 50],
+  )
+  m.sets[0].done = false
+  m.sets[1].done = false
+  assert.ok(movement(data, m.id, target(athlete)).plan!.every((g) => g.kg === undefined))
+})
+test("returning from a shorter light session restores comparable individual slots", () => {
+  const data = fixture(),
+    w = logged(),
+    m = w.items[0]
+  m.sets.forEach((s, i) => (s.kg = String([25, 20, 18][i])))
+  data.history = [w]
+  const short = movement(data, m.id, { ...target(athlete), sets: 2, rir: 3 })
+  short.sets.forEach((s) => (s.done = true))
+  data.history.unshift({ ...logged(), started: w.started + 1, light: true, items: [short] })
+  assert.deepEqual(
+    movement(data, m.id, target(athlete)).plan!.map((g) => g.kg),
+    [25, 20, 18],
+  )
+})
+
+test("independent gear and movement atlases cover stable indices and dedicated poses", () => {
+  assert.equal(gear.length, 33)
+  assert.equal(catalog.length, 69)
+  gear.forEach((_, i) =>
+    assert.deepEqual(
+      gearArt[String(i) as keyof typeof gearArt],
+      i === 2 ? ["gear-machines", 18] : i < 15 ? ["gear", i] : ["gear-machines", i - 15],
+    ),
+  )
+  assert.deepEqual(details, {
+    dbrow: 0,
+    kick: 1,
+    dbcalf: 2,
+    resist: 3,
+    fist: 4,
+    dbbench: 5,
+    bench: 6,
+    "incline-bench-press": 7,
+    barcurl: 8,
+    floor: 9,
+  })
+  for (const id of Object.keys(details)) assert.ok(catalog.some((e) => e.id === id))
+})
+
+test("fatigue preview matches 1–4 prescribed sets, respects difficult sessions and defers increases", () => {
+  const data = fixture(),
+    w = logged(add(today, -3))
+  data.history = [w]
+  data.settings!.profile = { ...athlete, start: today }
+  data.approvals = [{ exercise: "bench", workout: w.id, kg: 52 }]
+  const untouched = structuredClone(data)
+  for (const sets of [1, 2, 3, 4]) {
+    const plan = {
+      title: "Тест",
+      minutes: 45,
+      date: today,
+      ids: ["bench"],
+      target: { ...target(athlete), sets },
+    }
+    const light = createWorkout(data, today, plan, true).items[0]
+    const normal = createWorkout(data, today, plan).items[0]
+    const n = Math.max(sets - 1, 1)
+    assert.equal(light.sets.length, n)
+    assert.ok(fatiguePreview(data, today, plan).includes(String(n)))
+    assert.ok(
+      light.target.rir >= 3 &&
+        light.plan!.every(
+          (g, i) => g.kg === 50 && g.reps <= normal.plan![i].reps && g.progression === "blocked",
+        ),
+    )
+  }
+  assert.deepEqual(data, untouched)
+  w.items[0].sets[0].effort = "Тяжело"
+  const plan = { title: "Тест", minutes: 45, date: today, ids: ["bench"], target: target(athlete) }
+  assert.equal(createWorkout(data, today, plan, true).items[0].sets.length, 2)
+  data.settings!.blocked = ["bench"]
+  assert.equal(createWorkout(data, today, plan).items.length, 0)
+})
+
+test("auto re-evaluates schedule, explicit rotations survive equipment conflicts", () => {
+  const data = fixture(),
+    p = { ...athlete, style: "auto" as const, name: "Тест", days: [0, 2, 4], start: today }
+  assert.equal(formatChoice(p, data).style, "split")
+  assert.equal(formatChoice({ ...p, days: [0] }, data).style, "full")
+  const manual = { ...p, style: "ppl" as const }
+  assert.equal(formatChoice(manual, data).style, "ppl")
+  const limited = { ...manual, gear: [15] }
+  assert.match(formatChoice(limited, data).warning, /оборудования/)
+  assert.equal(formatChoice(limited, data).style, "full")
+  assert.equal(limited.style, "ppl")
+  assert.equal(exampleWeek("auto", p, data, today).split("  /  ").length, 3)
+  assert.ok(exampleWeek("ppl", manual, data, today).includes(generate(manual, today, data)[0].title))
+})
+
+test("a legacy log with no prescribed loads cannot supersede an earlier compatible plan", () => {
+  const data = fixture(),
+    prior = logged(),
+    legacy = logged(),
+    old = legacy.items[0]
+  legacy.started = prior.started + 1
+  prior.items[0].sets.forEach((s, i) => (s.kg = String([20, 18, 16][i])))
+  delete old.plan
+  old.sets.forEach((s) => {
+    delete s.slot
+    s.kg = "30"
+  })
+  data.history = [legacy, prior]
+  assert.equal(recommend(old, athlete).kg, undefined)
+  assert.deepEqual(
+    movement(data, old.id, target(athlete)).plan!.map((g) => g.kg),
+    [20, 18, 16],
+  )
+  assert.ok(old.sets.every((s) => s.kg === "30"))
+})
+test("a break never increases a single prescribed set or strength repetitions", () => {
+  const data = fixture()
+  data.history = [logged(add(today, -12))]
+  const t = { ...target({ ...athlete, goal: 1 }), sets: 1 }
+  const plan = { ids: ["bench"], title: "Тест", date: today, target: t, minutes: 30 }
+  const m = createWorkout(data, today, plan, true).items[0]
+  assert.equal(m.sets.length, 1)
+  assert.ok(m.plan![0].reps <= t.low && m.target.rir >= 3)
 })

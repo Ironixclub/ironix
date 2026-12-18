@@ -12,12 +12,15 @@ import {
   weekDays,
   type Data,
   type Measurement,
+  parseMeasurement,
   type Workout,
   type Movement,
   type Approval,
   type Plan,
 } from "@/lib/model"
 import {
+  comparison,
+  working,
   weightLabel,
   correctSet,
   totals,
@@ -30,7 +33,7 @@ import {
   total,
 } from "@/lib/training"
 import { isPaused } from "@/lib/program"
-import { Modal } from "./Shared"
+import { Illustration, VolumeInfo, Modal } from "./Shared"
 import type { HomeProps } from "./Home"
 const fmt = (n: number) => n.toLocaleString("ru-RU", { maximumFractionDigits: 2 })
 function Numbers({ values }: { values: [string, string | number][] }) {
@@ -39,7 +42,10 @@ function Numbers({ values }: { values: [string, string | number][] }) {
       {values.map(([label, v]) => (
         <div key={label}>
           <strong>{v}</strong>
-          <small>{label}</small>
+          <small>
+            {label}
+            {label === "Объём" && <VolumeInfo />}
+          </small>
         </div>
       ))}
     </div>
@@ -56,27 +62,87 @@ function Suggestion({
   data: Data
   approve: (a: Approval) => void
 }) {
-  const [step, set] = useState("")
+  const [keep, decline] = useState(false)
+  const [step, set] = useState(m.kgStep ? String(m.kgStep) : "")
   const tip = recommend(
     data.settings?.blocked?.includes(m.id) ? { ...m, pain: true } : m,
     data.settings!.profile,
   )
   const accepted = data.approvals.find((a) => a.workout === w.id && a.exercise === m.id)
-  const kg = tip.kg,
+  const review = w.repeat ? comparison(data, w, m) : undefined
+  const kg = w.calibration || w.light ? undefined : tip.kg,
     delta = Number(step.replace(",", ".")),
     next = Number(((kg ?? 0) + delta).toFixed(3))
   return (
     <div className="suggestion stack">
-      <b>{exercise(m.id).name}</b>
+      <div className="row">
+        <Illustration id={m.id} />
+        <b>{exercise(m.id).name}</b>
+      </div>
       <small>
         {m.sets
           .filter((s) => s.done)
-          .map((s) => s.kg + " кг × " + s.reps)
+          .map((s) => (s.warmup ? "Разминка · " : "") + s.kg + " кг × " + s.reps)
           .join(" / ")}
       </small>
+      {m.plan && (
+        <details className="technique">
+          <summary>План и результат</summary>
+          {m.plan.map((goal, i) => {
+            const fact = m.sets.find((s) => s.slot === i && working(s))
+            return (
+              <div key={i} className="between">
+                <small>
+                  {i + 1} ·{" "}
+                  {goal.kg === undefined ? goal.reps + " повт." : fmt(goal.kg) + " кг × " + goal.reps}
+                </small>
+                <b>{fact ? fact.kg + " кг × " + fact.reps : "—"}</b>
+              </div>
+            )
+          })}
+        </details>
+      )}
       {m.perDumbbell && <small>Вес одной гантели</small>}
+      {w.repeat &&
+        !m.pain &&
+        (review ? (
+          <div className="stack">
+            <small>
+              До калибровки · {dateLabel(review.before.date)} ·{" "}
+              {review.previous.map((s) => s.kg + " кг × " + s.reps).join(" / ")}
+            </small>
+            {review.eligible && last(data.history, m.id)?.id === w.id ? (
+              accepted?.reference === review.before.id ? (
+                <p>Рабочий вес обновлён.</p>
+              ) : (
+                <button
+                  className="secondary"
+                  onClick={() =>
+                    approve({
+                      exercise: m.id,
+                      workout: w.id,
+                      kg: review.kg,
+                      reference: review.before.id,
+                    })
+                  }
+                >
+                  Применить {fmt(review.kg)} кг
+                </button>
+              )
+            ) : (
+              <small>
+                Вес не обновлён. Нужны стабильная техника, достаточный запас и одинаковый вес без
+                повышения относительно прошлой записи.
+              </small>
+            )}
+          </div>
+        ) : (
+          <small>Недостаточно совместимых рабочих данных для сравнения.</small>
+        ))}
       {(!w.calibration || m.pain) && <p>{tip.reason}</p>}
-      {kg !== undefined &&
+      {keep && <small>Оставляем прежний вес.</small>}
+      {!keep &&
+        kg !== undefined &&
         last(data.history, m.id)?.id === w.id &&
         (accepted ? (
           <span className="row">
@@ -85,9 +151,11 @@ function Suggestion({
           </span>
         ) : (
           <>
+            <p>Вы уверенно выполнили все рабочие подходы. Попробовать следующий доступный вес?</p>
             <label>
               Минимальный шаг оборудования, кг
               <input
+                readOnly={!!m.kgStep}
                 inputMode="decimal"
                 value={step}
                 placeholder={"До " + fmt(kg * 0.05)}
@@ -96,10 +164,22 @@ function Suggestion({
             </label>
             <button
               className="secondary"
-              disabled={!(delta > 0 && delta <= kg * 0.05 && next > kg && next <= 1500)}
+              disabled={
+                !(
+                  /^\d{1,3}([.,]\d{1,3})?$/.test(step) &&
+                  delta > 0 &&
+                  (!m.kgStep || delta === m.kgStep) &&
+                  delta <= kg * 0.05 &&
+                  next > kg &&
+                  next <= 1500
+                )
+              }
               onClick={() => approve({ workout: w.id, exercise: m.id, kg: next })}
             >
-              Подтвердить {Number.isFinite(next) ? fmt(next) : ""} кг
+              Подтвердить прибавку {delta > 0 && Number.isFinite(next) ? "· " + fmt(next) + " кг" : ""}
+            </button>
+            <button className="link" onClick={() => decline(true)}>
+              Оставить прежний
             </button>
           </>
         ))}
@@ -194,12 +274,16 @@ export function Report({
           </p>
         )}
       </section>
-      {w.calibration && (
+      {w.repeat && (
+        <p>Расписание и серия сохранены. Новые рабочие веса применяются только после подтверждения.</p>
+      )}
+      {w.calibration && !w.repeat && (
         <section className="stack panel content">
           <h2>Как составлен ваш план</h2>
           <p>
-            Вес и повторения из отмеченных подходов станут стартовыми для тех же упражнений. При боли
-            вес не переносится. Для новых упражнений вес укажите сами.
+            {w.items.some((m) => !m.pain && m.sets.some(working))
+              ? "Вес и повторения из рабочих подходов станут стартовыми для тех же упражнений. При боли вес не переносится. Для новых упражнений вес укажите сами."
+              : "Нет рабочих подходов без отметки боли. Стартовые веса не заданы. Их можно указать в личном плане во время занятия без новой калибровки."}
           </p>
           <p>
             Цель, опыт, расписание, тип тренировки и оборудование определяют выбор и порядок упражнений.
@@ -257,7 +341,10 @@ function Correction({
             (s, i) =>
               s.done && (
                 <div className="correction" key={i}>
-                  <span>{i + 1}</span>
+                  <span>
+                    {s.warmup ? "Р · " : ""}
+                    {m.sets.slice(0, i + 1).filter((row) => !!row.warmup === !!s.warmup).length}
+                  </span>
                   {(["kg", "reps"] as const).map((k) => (
                     <label key={k}>
                       {k === "kg" ? weightLabel(m) : "Повторения"}
@@ -370,9 +457,17 @@ function Chart({ points, unit }: { points: { date: string; v: number }[]; unit: 
     </div>
   )
 }
-const fields = { weight: "Вес", chest: "Грудь", waist: "Талия", hip: "Бёдра", arm: "Плечо" }
+const fields = {
+  weight: "Вес",
+  chest: "Грудь",
+  waist: "Талия",
+  hip: "Бёдра",
+  arm: "Плечо",
+  bodyFat: "Процент жира",
+}
 type Field = keyof typeof fields
 const keys = Object.keys(fields) as Field[]
+const unit = (k: Field) => (k === "weight" ? "кг" : k === "bodyFat" ? "%" : "см")
 export function Progress({
   data,
   today,
@@ -393,18 +488,24 @@ export function Progress({
   )
   const [month, setMonth] = useState(today.slice(0, 7) + "-01"),
     [field, pick] = useState<Field>("weight"),
-    [show, open] = useState(false),
+    [show, open] = useState(""),
     [mode, choose] = useState("")
   const d = local(month),
     shift = (n: number) => iso(new Date(d.getFullYear(), d.getMonth() + n, 1)),
     days = local(add(shift(1), -1)).getDate()
-  const [isEmpty, setEmpty] = useState(false)
+  const [issue, setIssue] = useState("")
+  const editDay = (date: string) => {
+    setIssue("")
+    open(date)
+  }
   const week = history.filter((w) => w.date >= monday(today) && w.date <= today),
     monthly = history.filter((w) => w.date >= month && w.date < shift(1))
   const ids = [...new Set(history.flatMap((w) => w.items.map((m) => m.id)))],
     pr = [...new Set(achievements(history).map((x) => x.m.id))]
   const points = recent
-    .filter((w) => !mode || w.items.some((m) => m.id === mode && m.sets.some((s) => s.done)))
+    .filter(
+      (w) => !mode || w.items.some((m) => m.id === mode && m.sets.some((s) => s.done && !s.warmup)),
+    )
     .map((w) => ({ date: w.date, v: mode ? peak(w, mode) : total(w).volume }))
     .reverse()
   return (
@@ -489,10 +590,6 @@ export function Progress({
             ))}
           </select>
           <Chart points={points} key={mode + period} unit="кг" />
-          <small>
-            Объём — записанный вес × повторения. Для пары гантелей учитываем вес одной без удвоения.
-            Старые записи не пересчитываем.
-          </small>
         </section>
         <section className="panel content">
           <h2>История</h2>
@@ -543,11 +640,15 @@ export function Progress({
         <section className="panel content stack">
           <div className="between">
             <h2>Замеры</h2>
-            <button className="chip" onClick={() => open(true)}>
+            <button className="chip" onClick={() => editDay(today)}>
               <Plus />
               Записать
             </button>
           </div>
+          <small>
+            {data.settings?.profile.height ? "Рост " + data.settings.profile.height + " см · " : ""}Вес,
+            обхваты и состав тела
+          </small>
           <select aria-label="Тип замера" value={field} onChange={(e) => pick(e.target.value as Field)}>
             {keys.map((k) => (
               <option key={k} value={k}>
@@ -561,8 +662,34 @@ export function Progress({
               .filter((m) => m[field] !== undefined)
               .map((m) => ({ date: m.date, v: m[field]! }))
               .reverse()}
-            unit={field === "weight" ? "кг" : "см"}
+            unit={unit(field)}
           />
+          {measurements.length > 0 && (
+            <details className="measureList">
+              <summary>История замеров</summary>
+              {measurements.map((row) => (
+                <button
+                  type="button"
+                  className="between"
+                  key={row.date}
+                  onClick={() => editDay(row.date)}
+                >
+                  <span>
+                    <b>
+                      {dateLabel(row.date)} · {row.date.slice(0, 4)}
+                    </b>
+                    <small>
+                      {keys
+                        .filter((k) => row[k] !== undefined)
+                        .map((k) => fields[k] + " " + fmt(row[k]!) + " " + unit(k))
+                        .join(" · ")}
+                    </small>
+                  </span>
+                  <ChevronRight />
+                </button>
+              ))}
+            </details>
+          )}
           <small className="row">
             <LockKeyhole />
             Видны только вам
@@ -570,38 +697,64 @@ export function Progress({
         </section>
       </div>
       {show && (
-        <Modal title="Замеры за сегодня" close={() => open(false)}>
+        <Modal
+          title={show === today ? "Замеры за сегодня" : "Замеры · " + dateLabel(show)}
+          close={() => open("")}
+        >
           <form
             className="stack"
             onSubmit={(e) => {
               e.preventDefault()
-              const f = new FormData(e.currentTarget),
-                m: Measurement = { date: today }
-              for (const k of keys) if (f.get(k)) m[k] = Number(f.get(k))
-              if (keys.some((k) => m[k])) {
-                measure(m)
-                open(false)
-              } else {
-                e.currentTarget.querySelector("input")?.focus()
-                setEmpty(true)
+              const form = new FormData(e.currentTarget)
+              const row: Measurement = { date: show }
+              for (const k of keys) {
+                const raw = String(form.get(k) ?? "").trim()
+                if (!raw) continue
+                const n = parseMeasurement(k, raw)
+                if (n === undefined) {
+                  setIssue(
+                    fields[k] +
+                      " — " +
+                      (k === "bodyFat"
+                        ? "больше 0 и меньше 100 %"
+                        : k === "weight"
+                          ? "20–400 кг"
+                          : "1–500 см") +
+                      ". До двух знаков после запятой.",
+                  )
+                  e.currentTarget.querySelector<HTMLInputElement>('[name="' + k + '"]')?.focus()
+                  return
+                }
+                row[k] = n
               }
+              if (!keys.some((k) => row[k] !== undefined))
+                return setIssue("Введите хотя бы один замер.")
+              measure(row)
+              if (row.bodyFat !== undefined) pick("bodyFat")
+              open("")
             }}
           >
-            {keys.map((k) => (
-              <label key={k}>
-                {fields[k]}, {k === "weight" ? "кг" : "см"}
-                <input
-                  name={k}
-                  type="number"
-                  inputMode="decimal"
-                  step="0.1"
-                  min={k === "weight" ? 20 : 1}
-                  max={k === "weight" ? 400 : 500}
-                  defaultValue={measurements.find((m) => m.date === today)?.[k]}
-                />
-              </label>
-            ))}
-            {isEmpty && <p role="alert">Введите хотя бы один замер.</p>}
+            <div className="measureGrid">
+              {keys.map((k) => (
+                <label key={k}>
+                  {fields[k]}, {unit(k)}
+                  <input
+                    name={k}
+                    inputMode="decimal"
+                    maxLength={8}
+                    placeholder="—"
+                    defaultValue={measurements
+                      .find((m) => m.date === show)
+                      ?.[k]?.toString()
+                      .replace(".", ",")}
+                  />
+                </label>
+              ))}
+            </div>
+            <small>
+              Процент жира указывайте только при наличии замера. Пустые поля сохранят прежние значения.
+            </small>
+            {issue && <p role="alert">{issue}</p>}
             <button className="primary">Сохранить замеры</button>
           </form>
         </Modal>

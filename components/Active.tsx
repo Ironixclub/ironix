@@ -1,3 +1,5 @@
+import { Mentor } from "./Mentor"
+import { MessageCircleQuestion } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import {
   ArrowDown,
@@ -9,23 +11,34 @@ import {
   Plus,
   Timer,
   Trash2,
-  X,
+  Ellipsis,
   ShieldAlert,
 } from "lucide-react"
+import { SetCard, SetTable, ResultSheet, Feedback, score } from "./SetPanel"
 import { bodyweight, exercise, muscles } from "@/lib/catalog"
-import { clock, dateLabel, type Workout, type Movement, type RepSet, type Data } from "@/lib/model"
-import { target } from "@/lib/program"
+import { clock, type Workout, type Movement, type RepSet, type Data } from "@/lib/model"
+import { recoveryReason, target } from "@/lib/program"
 import {
-  entryIssue,
-  last,
+  working,
+  resizeWorkingSets,
+  goalFor,
+  workingBase,
+  lightMovement,
   movement,
   newSet,
-  pair,
   total,
   validEntry,
-  weightLabel,
 } from "@/lib/training"
-import { alternatives, ExRow, Illustration, Details, Library, Modal } from "./Shared"
+import {
+  VolumeInfo,
+  swapReason,
+  alternatives,
+  ExRow,
+  Illustration,
+  Details,
+  Library,
+  Modal,
+} from "./Shared"
 export function Active({
   w,
   data,
@@ -42,11 +55,12 @@ export function Active({
   const idx = Math.min(w.current ?? 0, Math.max(0, w.items.length - 1))
   const [popup, open] = useState(""),
     [now, tick] = useState(() => Date.now()),
-    currentSet = useRef<HTMLDivElement>(null)
+    frame = useRef<HTMLDivElement>(null),
+    lock = useRef(-Infinity)
   const m = w.items[idx],
-    e = m && exercise(m.id),
-    prev = m && last(data.history, m.id),
-    prior = prev?.items.find((x) => x.id === m.id)
+    e = m && exercise(m.id)
+  const recovery = recoveryReason(data, w.date)
+  const extraTarget = target(data.settings!.profile, w.calibration || !!recovery)
   const stats = total(w),
     count = w.items.reduce((n, x) => n + x.sets.length, 0)
   useEffect(() => {
@@ -61,30 +75,8 @@ export function Active({
   const update = (part: Partial<Workout>) => save({ ...w, ...part })
   const edit = (part: Partial<Movement>, other: Partial<Workout> = {}) =>
     update({ items: w.items.map((x, i) => (i === idx ? { ...m, ...part } : x)), ...other })
-  const set = (i: number, part: Partial<RepSet>, rest?: number) => {
-    const sets = m.sets.map((s, j) => {
-      if (i === j) return { ...s, ...part }
-      if (j === i + 1 && part.done && !s.done && !s.kg && !s.reps) return newSet(m.sets[i])
-      return s
-    })
-    edit(
-      { sets, stable: part.done !== undefined ? false : m.stable },
-      rest !== undefined ? { restEnd: rest } : {},
-    )
-  }
-  function mark(i: number, event: React.SyntheticEvent) {
-    const at = Math.round(performance.timeOrigin + event.timeStamp)
-    const s = m.sets[i]
-    if (stopped || (!s.done && (i !== pending || rest > 0 || issue))) return
-    tick(at)
-    set(
-      i,
-      { done: !s.done },
-      s.done || w.autoRest === false || !m.target.rest ? 0 : at + m.target.rest * 1000,
-    )
-  }
   function navigate(i: number, part: Partial<Workout> = {}) {
-    update({ ...part, current: i })
+    update({ entry: undefined, ...part, current: i })
     open("")
     document.querySelector(".workspace")?.scrollTo(0, 0)
     window.scrollTo(0, 0)
@@ -109,36 +101,116 @@ export function Active({
           data,
           m.id,
           w.items.map((x) => x.id),
+          w.light,
         )
       : []
   const rest = w.restEnd - now
   const pending = m && !stopped ? m.sets.findIndex((s) => !s.done) : -1
-  const issue = pending >= 0 ? entryIssue(m, m.sets[pending]) : ""
+  const entry = w.entry?.id === m?.id ? w.entry : undefined
+  const selected = entry?.index ?? -1
+  const value =
+    entry && m?.sets[selected]
+      ? {
+          ...m.sets[selected],
+          kg: entry.kg,
+          reps: entry.reps,
+          rir: entry.rir ?? m.sets[selected].rir,
+          effort: entry.effort ?? m.sets[selected].effort,
+        }
+      : undefined
+  const pendingSet = m?.sets[pending]
+  const prepared = pendingSet && validEntry(m, pendingSet)
+  const cooling = rest > 0 && !!m && !stopped
+  const recent = w.resting?.id === m?.id ? w.resting?.index : undefined
+  const previousIndex =
+    recent !== undefined && m?.sets[recent]?.done
+      ? recent
+      : (m?.sets.findLastIndex((s) => s.done) ?? -1)
+  const previous = cooling && w.resting && recent === undefined ? undefined : m?.sets[previousIndex]
+  const workNumber = (i: number) => m.sets.slice(0, i + 1).filter((s) => !s.warmup).length
+  function input(i: number) {
+    if (stopped || !m.sets[i] || (!m.sets[i].done && (i !== pending || cooling))) return
+    const { kg, reps } = m.sets[i]
+    update({ entry: { id: m.id, index: i, kg, reps } })
+  }
+  function record(i: number, result: RepSet) {
+    const original = m.sets[i]
+    if (!original || stopped || !validEntry(m, result)) return
+    if (!original.done && (cooling || pending !== i || performance.now() - lock.current < 350)) return
+    const sets = [...m.sets]
+    const changed = original.kg !== result.kg || original.reps !== result.reps
+    sets[i] = { ...result, done: true, ...(original.done && changed ? { rir: "", effort: "" } : {}) }
+    const output = { sets, stable: original.done && !changed ? m.stable : false }
+    if (original.done) {
+      edit(output, { entry: undefined })
+      return
+    }
+    lock.current = performance.now()
+    const following = sets.findIndex((s, j) => j > i && !s.done && !s.warmup)
+    if (!original.warmup && following >= 0) {
+      const next = sets[following],
+        g = goalFor(m, next)
+      if (!next.kg && (!next.reps || next.reps === String(g?.reps)) && g?.kg === undefined) {
+        const base = workingBase({ ...m, sets }, sets[i])
+        sets[following] = {
+          ...next,
+          kg:
+            base === undefined
+              ? ""
+              : base === Number(result.kg.replace(",", "."))
+                ? result.kg
+                : String(base),
+          reps: result.reps,
+        }
+      }
+    }
+    const at = Date.now()
+    tick(at)
+    const seconds = w.autoRest === false ? 0 : m.target.rest
+    edit(output, {
+      restEnd: seconds ? at + seconds * 1000 : 0,
+      entry: undefined,
+      resting: { id: m.id, index: i },
+    })
+  }
+  const workCount = m?.sets.filter((s) => !s.warmup).length ?? 0
+  function resizeSets(n: number) {
+    edit({ sets: resizeWorkingSets(m, n), stable: false })
+  }
   useEffect(() => {
-    currentSet.current?.scrollIntoView({ block: "nearest" })
-  }, [pending, m?.id])
+    frame.current?.querySelector(".workspace")?.scrollTo(0, 0)
+  }, [pending, m?.id, cooling])
+  useEffect(() => {
+    const viewport = window.visualViewport
+    const root = frame.current
+    if (!viewport || !root) return
+    const fit = () => {
+      if (viewport.scale !== 1) return
+      root.style.setProperty("--visible-height", viewport.height + "px")
+      const input = document.activeElement
+      if (input instanceof HTMLInputElement && root.contains(input))
+        input.scrollIntoView({ block: "nearest" })
+    }
+    fit()
+    viewport.addEventListener("resize", fit)
+    return () => viewport.removeEventListener("resize", fit)
+  }, [])
   const unfinished = (x: Movement) => !restricted(x) && x.sets.some((s) => !s.done)
   const after = w.items.findIndex((x, i) => i > idx && unfinished(x))
   const next = after >= 0 ? after : w.items.findIndex((x, i) => i < idx && unfinished(x))
-  const finishedRest = w.restEnd > 0 && rest <= 0
+
   const complete = w.items.filter((x) => x.sets.length && x.sets.every((s) => s.done)).length
   return (
-    <div className="stack active">
+    <div ref={frame} className="stack active">
       <div className="sessionTop stack">
         <div className="between">
           <button onClick={back} className="circle" aria-label="Свернуть">
             <ChevronLeft />
           </button>
           <b className="time">{clock(now - w.started)}</b>
-          <button className="chip on" onClick={() => open("end")}>
+          <button className="chip" onClick={() => open("end")}>
             Завершить
           </button>
-        </div>
-        <div className="between">
-          <b>{w.title}</b>
-          <small>
-            {stats.sets} из {count} подходов
-          </small>
         </div>
         <progress aria-label="Выполненные подходы" max={count || 1} value={stats.sets} />
       </div>
@@ -170,19 +242,23 @@ export function Active({
             </button>
           ))}
           <div className="between sessionVolume">
-            <small>Объём</small>
+            <small>
+              Объём
+              <VolumeInfo />
+            </small>
             <b>{stats.volume.toLocaleString("ru-RU")} кг</b>
           </div>
         </aside>
         <div className="stack">
+          {w.light && <small>Облегчённый день · сохраняйте запас, без прибавки.</small>}
           {!m && (
             <div className="empty panel">
               <h2>Свободная тренировка</h2>Добавьте первое упражнение из каталога.
             </div>
           )}
           {m && (
-            <section className="panel content stack" key={m.id}>
-              <div className="between">
+            <section className="coach" key={m.id}>
+              <div className="between exerciseNav">
                 <button
                   className="circle"
                   disabled={!idx}
@@ -203,190 +279,117 @@ export function Active({
                   <ChevronRight />
                 </button>
               </div>
-              <div className="between wrap exerciseHeader">
+              <div className="coachHeader">
                 <button className="row text-left" onClick={() => open("details")}>
                   <Illustration id={m.id} />
-                  <span className="grow">
-                    <b className="text-lg">{e.name}</b>
+                  <span>
+                    <b>{e.name}</b>
                     <small>
-                      {muscles[e.main]} · {m.target.low}–{m.target.high} повт. · Запас {m.target.rir}
+                      {muscles[e.main]} · Запас {m.target.rir} <Info size={14} />
                     </small>
                   </span>
-                  <Info />
                 </button>
+                <button
+                  className="circle askMentor"
+                  aria-label="Наставник"
+                  title="Наставник"
+                  onClick={() => open("mentor")}
+                >
+                  <MessageCircleQuestion size={19} />
+                </button>
+                <button
+                  className="circle"
+                  aria-label="Параметры упражнения"
+                  onClick={() => open("settings")}
+                >
+                  <Ellipsis />
+                </button>
+              </div>
+              <div className="between coachLinks">
                 {!stopped && (
-                  <button className="chip swap" onClick={() => open("replace")}>
-                    Заменить
-                  </button>
+                  <>
+                    <button className="link" onClick={() => open("replace")}>
+                      Заменить
+                    </button>
+                    <button className="link danger" onClick={() => open("pain")}>
+                      <ShieldAlert />
+                      Боль · остановить упражнение
+                    </button>
+                  </>
                 )}
               </div>
-              {!stopped &&
-                (pair(m.id) && !m.perDumbbell ? (
-                  <small>
-                    В старой записи не указано, это вес одной гантели или пары. Числа сохранены без
-                    пересчёта.
-                  </small>
-                ) : prior && (!m.perDumbbell || prior.perDumbbell) && !w.calibration ? (
-                  <small>
-                    {dateLabel(prev!.date)} ·{" "}
-                    {prior.pain
-                      ? "Ранее отмечена боль. Вернитесь к упражнению только после консультации со специалистом."
-                      : prior.sets
-                          .filter((s) => s.done)
-                          .map((s) => s.kg + " кг × " + s.reps)
-                          .join(" / ")}
-                  </small>
-                ) : (
-                  <small>
-                    {bodyweight(m.id)
-                      ? "Для собственного веса укажите 0 кг."
-                      : "Начните с комфортной нагрузки, без проверки максимума."}
-                  </small>
-                ))}
               {stopped ? (
                 <p role="alert">
-                  Упражнение остановлено из-за ограничения. Обратитесь к специалисту. Повышение веса
-                  заблокировано.
+                  Упражнение остановлено из-за ограничения. Повышение веса заблокировано.
                 </p>
-              ) : (
-                <>
-                  {m.id === "curl" && m.perDumbbell && (
-                    <small>При выполнении по очереди укажите сумму повторений обеих рук.</small>
-                  )}
-                  <div className="sets">
-                    {m.sets.map((s, i) => (
-                      <div
-                        ref={i === pending ? currentSet : undefined}
-                        aria-current={i === pending ? "step" : undefined}
-                        className={"set " + (s.done ? "checked" : i === pending ? "pending" : "")}
-                        key={i}
-                      >
-                        <div className="between setTitle">
-                          <b>
-                            {i === pending ? "Сейчас · подход " : "Подход "}
-                            {i + 1}
-                            {s.done && " · засчитан"}
-                          </b>
-                          {s.done && (
-                            <button
-                              className="link"
-                              aria-label={"Исправить подход " + (i + 1)}
-                              onClick={(ev) => mark(i, ev)}
-                            >
-                              Исправить
-                            </button>
-                          )}
-                          {i === pending && m.perDumbbell && validEntry(m, { ...s, reps: "1" }) && (
-                            <span>2 × {s.kg} кг</span>
-                          )}
-                          <button
-                            aria-label={"Удалить подход " + (i + 1)}
-                            className="delete"
-                            onClick={() => {
-                              if (s.done) open("drop" + i)
-                              else edit({ sets: m.sets.filter((_, j) => j !== i) })
-                            }}
-                          >
-                            <X />
-                          </button>
-                        </div>
-                        <div className="setrow">
-                          {(["kg", "reps"] as const).map((k) => (
-                            <label key={k}>
-                              {k === "kg" ? weightLabel(m) : "Повторения"}
-                              <input
-                                id={k + i}
-                                enterKeyHint={k === "kg" ? "next" : "done"}
-                                onKeyDown={(ev) => {
-                                  if (ev.key !== "Enter" || i !== pending) return
-                                  if (k === "kg") document.getElementById("reps" + i)?.focus()
-                                  else {
-                                    ev.currentTarget.blur()
-                                    mark(i, ev)
-                                  }
-                                }}
-                                aria-label={
-                                  (k === "kg" ? weightLabel(m) : "Повторения") + " · Подход " + (i + 1)
-                                }
-                                inputMode={k === "kg" ? "decimal" : "numeric"}
-                                placeholder="—"
-                                value={s[k]}
-                                readOnly={s.done}
-                                maxLength={k === "kg" ? 8 : 3}
-                                onFocus={(ev) => ev.target.select()}
-                                onChange={(ev) => set(i, { [k]: ev.target.value })}
-                              />
-                            </label>
-                          ))}
-                        </div>
-                        {!s.done && i !== pending && (s.kg || s.reps) && !validEntry(m, s) && (
-                          <small className="mt-2">{entryIssue(m, s)}</small>
-                        )}
-                        {s.done && (
-                          <div className="row rating">
-                            <select
-                              aria-label={"Сложность " + (i + 1)}
-                              value={s.effort}
-                              onChange={(ev) => set(i, { effort: ev.target.value })}
-                            >
-                              <option value="">Сложность</option>
-                              {["Легко", "Умеренно", "Тяжело"].map((v) => (
-                                <option key={v}>{v}</option>
-                              ))}
-                            </select>
-                            <select
-                              aria-label={"Запас " + (i + 1)}
-                              value={s.rir}
-                              onChange={(ev) => set(i, { rir: ev.target.value })}
-                            >
-                              <option value="">Запас повторов</option>
-                              {[0, 1, 2, 3, 4, 5].map((n) => (
-                                <option value={n} key={n}>
-                                  {n}
-                                  {n === 5 ? "+" : ""} в запасе
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                  <div className="between wrap">
+              ) : cooling ? (
+                <div className="setCard resting">
+                  <span className="cue">Отдых между подходами</span>
+                  <strong className="loadDigits" role="timer">
+                    {clock(Math.ceil(rest / 1000) * 1000)}
+                  </strong>
+                  <div className="row">
                     <button
                       className="chip"
-                      onClick={() => edit({ stable: false, sets: [...m.sets, newSet(m.sets.at(-1))] })}
+                      onClick={() => update({ restEnd: Math.max(Date.now(), w.restEnd - 15000) })}
                     >
-                      <Plus />
-                      Подход
+                      −15 с
                     </button>
-                    <button className="chip timerSetting" onClick={() => open("rest")}>
-                      <Timer />
-                      Отдых между подходами ·{" "}
-                      {w.autoRest === false || !m.target.rest ? "выкл." : m.target.rest + " с"}
+                    <button className="chip" onClick={() => update({ restEnd: w.restEnd + 15000 })}>
+                      +15 с
                     </button>
                   </div>
-                  {m.sets.some((s) => s.done) && (
-                    <label className="row">
-                      <input
-                        type="checkbox"
-                        checked={m.stable}
-                        onChange={(ev) => edit({ stable: ev.target.checked })}
-                      />
-                      Техника стабильна во всех подходах
-                    </label>
+                  <small>
+                    {pendingSet
+                      ? "Далее · " +
+                        (pendingSet.warmup ? "Разминка" : "Подход " + workNumber(pending)) +
+                        (prepared ? " · " + score(pendingSet) : " · укажите вес")
+                      : next >= 0
+                        ? "Далее · " + exercise(w.items[next].id).name
+                        : "Упражнение завершено"}
+                  </small>
+                  {previous?.done && (
+                    <button className="link" onClick={() => input(previousIndex)}>
+                      Изменить · {score(previous)}
+                    </button>
                   )}
-                  <button className="link danger" onClick={() => open("pain")}>
-                    <ShieldAlert />
-                    Боль · остановить упражнение
-                  </button>
+                </div>
+              ) : pendingSet ? (
+                <SetCard m={m} index={pending} edit={() => input(pending)} />
+              ) : (
+                <div className="setCard exerciseTotal">
+                  <span className="cue">Рабочие подходы</span>
+                  <strong className="loadDigits">
+                    {m.sets.filter(working).length}
+                    <em>из {workCount}</em>
+                  </strong>
+                  <span>Объём · {total({ ...w, items: [m] }).volume.toLocaleString("ru-RU")} кг</span>
+                </div>
+              )}
+              {!stopped && previous?.done && !previous.warmup && (cooling || !pendingSet) && (
+                <>
+                  <small>Как прошёл подход {workNumber(previousIndex)}?</small>
+                  <Feedback
+                    s={previous}
+                    index={workNumber(previousIndex) - 1}
+                    change={(patch) =>
+                      edit({
+                        sets: m.sets.map((s, i) => (i === previousIndex ? { ...s, ...patch } : s)),
+                      })
+                    }
+                  />
                 </>
               )}
-              {pending === -1 && next < 0 && idx < w.items.length - 1 && (
-                <button className="primary" onClick={() => navigate(idx + 1)}>
-                  Следующее упражнение
-                  <ChevronRight />
-                </button>
+              <SetTable m={m} index={pending} edit={input} />
+              {!stopped && m.sets.some(working) && (
+                <label className="row stableCheck">
+                  <input
+                    type="checkbox"
+                    checked={m.stable}
+                    onChange={(ev) => edit({ stable: ev.target.checked })}
+                  />
+                  Техника стабильна во всех подходах
+                </label>
               )}
             </section>
           )}
@@ -408,72 +411,162 @@ export function Active({
       </div>
       {m && (
         <div className="sessionDock">
-          {rest > 0 ? (
-            <div className="rest">
-              <small>Отдых между подходами</small>
-              <progress
-                aria-label="Осталось отдыха"
-                max={Math.max(m.target.rest * 1000, rest)}
-                value={rest}
-              />
-              <Timer />
-              <b>{clock(Math.ceil(rest / 1000) * 1000)}</b>
-              <button
-                className="chip"
-                onClick={() => update({ restEnd: Math.max(now, w.restEnd - 15000) })}
-              >
-                −15 с
-              </button>
-              <button className="chip" onClick={() => update({ restEnd: w.restEnd + 15000 })}>
-                +15 с
-              </button>
-              <button className="link" onClick={() => update({ restEnd: 0 })}>
-                Пропустить
-              </button>
-            </div>
-          ) : (
+          {cooling ? (
+            <button
+              className="primary"
+              onClick={() => {
+                lock.current = -Infinity
+                update({ restEnd: 0 })
+              }}
+            >
+              Пропустить
+            </button>
+          ) : pendingSet ? (
             <>
-              {finishedRest && <small role="status">Отдых завершён</small>}
-              {pending >= 0 ? (
-                <>
-                  {issue && (
-                    <small role="status" id="set-issue">
-                      {issue}
-                    </small>
-                  )}
-                  <button
-                    className="primary"
-                    aria-describedby={issue ? "set-issue" : undefined}
-                    disabled={!!issue}
-                    onClick={(ev) => mark(pending, ev)}
-                  >
+              <button
+                className="primary"
+                onClick={() => (prepared ? record(pending, pendingSet) : input(pending))}
+              >
+                {prepared ? (
+                  <>
                     <Check />
-                    Засчитать подход {pending + 1}
-                  </button>
-                </>
-              ) : next >= 0 ? (
-                <button className="primary" onClick={() => navigate(next)}>
-                  К следующему упражнению
-                  <ChevronRight />
+                    Выполнил {score(pendingSet)}
+                  </>
+                ) : (
+                  "Указать результат"
+                )}
+              </button>
+              {prepared && (
+                <button className="link" onClick={() => input(pending)}>
+                  Другой результат
                 </button>
-              ) : stats.sets > 0 ? (
-                <button className="primary" onClick={() => open("end")}>
-                  К итогам тренировки
-                  <Check />
-                </button>
-              ) : null}
+              )}
             </>
-          )}
+          ) : next >= 0 ? (
+            <button className="primary" onClick={() => navigate(next)}>
+              К следующему упражнению
+              <ChevronRight />
+            </button>
+          ) : stats.sets > 0 ? (
+            <button className="primary" onClick={() => open("end")}>
+              К итогам тренировки
+              <Check />
+            </button>
+          ) : null}
         </div>
       )}
+      {entry && value && !stopped && (
+        <ResultSheet
+          m={m}
+          index={selected}
+          value={value}
+          change={(patch) => update({ entry: { ...entry, ...patch } })}
+          close={() => update({ entry: undefined })}
+          submit={() => record(selected, value)}
+          remove={() => {
+            update({ entry: undefined })
+            open("drop" + selected)
+          }}
+        />
+      )}
+      {popup === "settings" && (
+        <Modal title="Параметры упражнения" close={() => open("")}>
+          {!stopped && (
+            <>
+              <div className="between">
+                <b>Рабочих подходов сегодня</b>
+                <span>{workCount}</span>
+              </div>
+              <div className="row wrap">
+                {[1, 2, 3, 4, 5, 6].map((n) => (
+                  <button
+                    key={n}
+                    className={"chip " + (n === workCount ? "on" : "")}
+                    disabled={n < m.sets.filter(working).length}
+                    onClick={() => resizeSets(n)}
+                  >
+                    {n}
+                  </button>
+                ))}
+              </div>
+              <button
+                className="secondary"
+                onClick={() => {
+                  resizeSets(workCount + 1)
+                  open("")
+                }}
+              >
+                Добавить рабочий подход
+              </button>
+              <button
+                className="secondary"
+                onClick={() => {
+                  const sets = [...m.sets]
+                  sets.splice(pending < 0 ? sets.length : pending, 0, {
+                    ...newSet(undefined, bodyweight(m.id) ? 0 : undefined),
+                    warmup: true,
+                    reps: String(m.target.low),
+                  })
+                  edit({ sets })
+                  open("")
+                }}
+              >
+                Добавить разминку
+              </button>
+              <label className="between">
+                Шаг веса, кг
+                <select
+                  value={m.kgStep ?? 1}
+                  onChange={(e) => edit({ kgStep: Number(e.target.value) })}
+                >
+                  {[0.25, 0.5, 1, 1.25, 2, 2.5, 5, 10].map((n) => (
+                    <option key={n} value={n}>
+                      {String(n).replace(".", ",")}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {pendingSet && (
+                <button
+                  className="link"
+                  onClick={() => {
+                    const j = m.sets.findLastIndex((s) => !s.done)
+                    edit({ sets: m.sets.filter((_, i) => i !== j), stable: false })
+                    open("")
+                  }}
+                >
+                  Удалить незавершённый подход
+                </button>
+              )}
+            </>
+          )}
+          <button className="secondary" onClick={() => open("rest")}>
+            <Timer />
+            Отдых между подходами ·{" "}
+            {w.autoRest === false || !m.target.rest ? "выкл." : m.target.rest + " с"}
+          </button>
+          <small>
+            {w.title} · записано {stats.sets} из {count}
+          </small>
+        </Modal>
+      )}
+      {popup === "mentor" && m && (
+        <Mentor key={m.id} id={m.id} m={m} settings={data.settings} close={() => open("")} />
+      )}
       {popup === "details" && (
-        <Details data={data} id={m.id} target={m.target} close={() => open("")} />
+        <Details
+          movement={m}
+          light={w.light}
+          exclude={w.items.map((x) => x.id)}
+          data={data}
+          id={m.id}
+          target={m.target}
+          close={() => open("")}
+        />
       )}
       {popup === "replace" && (
         <Modal title="Заменить упражнение" close={() => open("")}>
-          <p>
-            {muscles[e.main]} · {e.name}
-          </p>
+          <p>Только сегодня · {e.name}</p>
           {m.sets.some((s) => s.done) ? (
             <small>
               Записанные подходы останутся у исходного упражнения. Замена появится сразу после него.
@@ -484,6 +577,7 @@ export function Active({
           {swaps.map((a) => (
             <ExRow
               id={a.id}
+              note={swapReason(m.id, a.id)}
               key={a.id}
               click={() => {
                 const items = [...w.items]
@@ -491,7 +585,7 @@ export function Active({
                 if (keep) items[idx] = { ...m, sets: m.sets.filter((s) => s.done) }
                 const to = keep ? idx + 1 : idx
                 items.splice(to, keep ? 0 : 1, movement(data, a.id, m.target, w.calibration))
-                navigate(to, { items })
+                navigate(to, { items, restEnd: 0 })
               }}
             />
           ))}
@@ -504,12 +598,13 @@ export function Active({
         <Modal title="Добавить упражнение" close={() => open("")}>
           <Library
             data={data}
+            light={w.light}
             exclude={w.items.map((x) => x.id)}
             choose={(id) => {
               navigate(w.items.length, {
                 items: [
                   ...w.items,
-                  movement(data, id, target(data.settings!.profile, w.calibration), w.calibration),
+                  (w.light ? lightMovement : movement)(data, id, extraTarget, w.calibration),
                 ],
               })
             }}
@@ -640,7 +735,8 @@ export function Active({
                   { stable: false, sets: m.sets.filter((_, i) => i !== Number(popup.slice(4))) },
                   { restEnd: 0 },
                 )
-              if (popup === "pain") edit({ pain: true }, { restEnd: 0 })
+              if (popup === "pain")
+                edit({ pain: true }, { restEnd: 0, entry: undefined, resting: undefined })
               open("")
             }}
           >

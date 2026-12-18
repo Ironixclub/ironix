@@ -1,0 +1,12 @@
+{
+  "dbrow": 0,
+  "kick": 1,
+  "dbcalf": 2,
+  "resist": 3,
+  "fist": 4,
+  "dbbench": 5,
+  "bench": 6,
+  "incline-bench-press": 7,
+  "barcurl": 8,
+  "floor": 9
+}

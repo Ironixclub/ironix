@@ -4,9 +4,10 @@ import { z } from "zod"
 
 const requestSchema = z.object({
   owner: z.uuid(),
+  includeMeals: z.boolean().optional(),
   rows: z.array(
     z.object({
-      key: z.string().regex(/^(settings|(approval|measurement|workout):[a-zA-Z0-9-]+)$/),
+      key: z.string().regex(/^(settings|(approval|measurement|workout|meal):[a-zA-Z0-9-]+)$/),
       payload: z.record(z.string(), z.unknown()),
     }),
   ),
@@ -35,8 +36,25 @@ export async function POST(req: Request) {
     return new Response(null, { status: 400 })
   const table = () => api.from("athlete_records")
   if (body.data.rows.length) {
+    // Older/offline clients may have only some measurements for a day.
+    const keys = body.data.rows
+      .filter((row) => row.key.startsWith("measurement:"))
+      .map((row) => row.key)
+    const existing = new Map<string, Record<string, unknown>>()
+    for (let i = 0; i < keys.length; i += 100) {
+      const { data, error } = await table()
+        .select("key,payload")
+        .eq("owner", user.id)
+        .in("key", keys.slice(i, i + 100))
+      if (error) return new Response(null, { status: 502 })
+      for (const row of data) existing.set(row.key, row.payload)
+    }
     const { error } = await table().upsert(
-      body.data.rows.map((row) => ({ ...row, owner: user.id })),
+      body.data.rows.map(({ key, payload }) => ({
+        key,
+        payload: existing.has(key) ? { ...existing.get(key), ...payload } : payload,
+        owner: user.id,
+      })),
       { onConflict: "owner,key" },
     )
     if (error) return new Response(null, { status: 502 })
@@ -49,7 +67,8 @@ export async function POST(req: Request) {
       .order("key")
       .range(start, start + 499)
     if (error) return new Response(null, { status: 502 })
-    for (const row of data) remote[row.key] = row.payload
+    for (const row of data)
+      if (body.data.includeMeals || !row.key.startsWith("meal:")) remote[row.key] = row.payload
     if (data.length < 500) break
   }
   return Response.json(remote, { headers: { "Cache-Control": "private, no-store" } })

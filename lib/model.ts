@@ -1,5 +1,15 @@
+import type { MealRecord, Nutrients } from "./nutrition"
 import { z } from "zod"
-import { groups, gear, goals, type Muscle } from "./catalog"
+import { groups, gear, goals } from "./catalog"
+export const regions = [
+  "Плечевой сустав",
+  "Запястье",
+  "Колено",
+  "Тазобедренный сустав",
+  "Голеностоп",
+  "Верх спины",
+  "Поясница",
+] as const
 export const profileSchema = z.object({
   name: z.string().trim().min(1).max(35),
   age: z.number().int().min(10).max(100),
@@ -13,7 +23,7 @@ export const profileSchema = z.object({
   level: z.number().int().min(0).max(2),
   days: z.array(z.number().int().min(0).max(6)).min(1).max(7),
   minutes: z.number().min(20).max(120),
-  style: z.enum(["auto", "full", "split"]).optional(),
+  style: z.enum(["auto", "full", "split", "ppl", "groups"]).optional(),
   otherGear: z.string().max(160).optional(),
   focus: z.array(z.enum(groups)),
   gear: z
@@ -26,13 +36,23 @@ export const profileSchema = z.object({
     )
     .min(1),
   avoid: z.array(z.enum(groups)),
+  regions: z.array(z.enum(regions)).optional(),
   elbow: z.boolean().optional(),
   limitations: z.string().max(600),
   start: z.iso.date(),
 })
 export type Profile = z.infer<typeof profileSchema>
-export type Target = { sets: number; low: number; high: number; rest: number; rir: number }
+export type Target = {
+  recovery?: boolean
+  sets: number
+  low: number
+  high: number
+  rest: number
+  rir: number
+}
 export type Plan = {
+  repeat?: boolean
+  reason?: string
   calibration?: boolean
   date: string
   title: string
@@ -40,8 +60,27 @@ export type Plan = {
   target: Target
   minutes: number
 }
-export type RepSet = { kg: string; reps: string; rir: string; effort: string; done: boolean }
+export type SetGoal = {
+  kg?: number
+  reps: number
+  previous?: { kg: string; reps: string }
+  source: "first" | "history" | "calibration" | "review" | "approval" | "body"
+  progression: "hold" | "reps" | "approved" | "blocked"
+  reason: string
+}
+export type RepSet = {
+  slot?: number
+  warmup?: boolean
+  kg: string
+  reps: string
+  rir: string
+  effort: string
+  done: boolean
+}
 export type Movement = {
+  plan?: SetGoal[]
+  revised?: boolean
+  kgStep?: number
   perDumbbell?: boolean
   id: string
   sets: RepSet[]
@@ -50,6 +89,10 @@ export type Movement = {
   stable: boolean
 }
 export type Workout = {
+  entry?: { id: string; index: number; kg: string; reps: string; rir?: string; effort?: string }
+  resting?: { id: string; index: number }
+  repeat?: boolean
+  light?: boolean
   calibration?: boolean
   autoRest?: boolean
   id: string
@@ -64,21 +107,49 @@ export type Workout = {
 }
 export type Measurement = {
   date: string
+  bodyFat?: number
   weight?: number
   waist?: number
   chest?: number
   hip?: number
   arm?: number
 }
+// A measurement is a sparse patch for a single local calendar day.
+export function mergeMeasurement(rows: Measurement[], patch: Measurement) {
+  const same = rows.filter((row) => row.date === patch.date)
+  const day: Measurement = Object.assign(
+    {},
+    ...same.reverse(),
+    Object.fromEntries(Object.entries(patch).filter(([, n]) => n !== undefined)),
+  )
+  return [day, ...rows.filter((row) => row.date !== patch.date)].sort((a, b) =>
+    b.date.localeCompare(a.date),
+  )
+}
+export function parseMeasurement(field: Exclude<keyof Measurement, "date">, text: string) {
+  if (!/^\d+(?:[.,]\d{1,2})?$/.test(text.trim())) return
+  const n = Number(text.replace(",", "."))
+  const ok =
+    field === "bodyFat"
+      ? n > 0 && n < 100
+      : field === "weight"
+        ? n >= 20 && n <= 400
+        : n >= 1 && n <= 500
+  return ok ? n : undefined
+}
 export type Settings = {
+  nutritionGoals?: Nutrients
+  restDays?: string[]
+  remindAfter?: string
   needsCalibration?: boolean
   profile: Profile
   blocked?: string[]
   archive: string[]
   pauses: { from: string; to?: string }[]
 }
-export type Approval = { workout: string; exercise: string; kg: number }
+export type Approval = { reference?: string; workout: string; exercise: string; kg: number }
 export type Data = {
+  meals?: MealRecord[]
   settings?: Settings
   history: Workout[]
   measurements: Measurement[]
@@ -134,6 +205,11 @@ export function starter(today: string): Profile {
     start: today,
   }
 }
+// Only server adapters implement these independent capabilities.
 export interface AIProvider {
-  suggest(context: { goal: number; focus: Muscle[]; history: Workout[] }): Promise<string>
+  analyzeFood(jpeg: Uint8Array, signal: AbortSignal): Promise<import("./assistance").Estimate>
+  consult(
+    input: import("./assistance").Question,
+    signal: AbortSignal,
+  ): Promise<import("./assistance").Advice>
 }

@@ -6,7 +6,11 @@ export const metadata: Metadata = {
   description: "Ваш план, подходы и прогресс в силовых тренировках.",
   icons: { icon: "/favicon.svg", apple: "/brand/icon-180.png" },
 }
-export const viewport: Viewport = { themeColor: "#09090a", viewportFit: "cover" }
+export const viewport: Viewport = {
+  themeColor: "#09090a",
+  viewportFit: "cover",
+  interactiveWidget: "resizes-content",
+}
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="ru">

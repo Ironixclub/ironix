@@ -1,12 +1,14 @@
 // Cache only the public shell and same-origin static files. No user data or Auth responses.
-const CACHE = "ironix-shell-2"
+const CACHE = "ironix-shell-5"
 const paths = [
   "/",
   "/account",
   "/brand/ironix-logo.svg",
   "/gear.webp",
+  "/gear-machines.webp",
+  "/movement-detail.webp",
   "/movements.webp",
-  "/workout.webp",
+  "/equipment-moves.webp",
   "/favicon.svg",
   "/manifest.webmanifest",
 ]
