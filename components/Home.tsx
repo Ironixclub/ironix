@@ -446,7 +446,7 @@ export function Home(props: HomeProps) {
             </>
           ) : available ? (
             <>
-              <div className="between">
+              <div className="between wrap">
                 <span className="kicker">
                   <i />
                   Сегодня по плану

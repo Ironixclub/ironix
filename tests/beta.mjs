@@ -100,7 +100,7 @@ try {
   await click("Вернуть ноги")
   await click("Далее")
   // Preview Week 1
-  await page.getByText("Первая неделя").waitFor()
+  await page.getByRole("heading", { name: "Первая неделя", level: 1 }).waitFor()
   await click("Сохранить и открыть план")
 
   // 4. Home ("Сегодня") — handoff screenshot
@@ -175,7 +175,7 @@ try {
   await click("Общая станция")
   await page.getByLabel(/Номер или название/).fill("Тренажёр №4")
   await click("Создать и переключиться")
-  await page.getByText("Тренажёр №4").first().waitFor()
+  await page.locator(".stationRow").getByText("Тренажёр №4").waitFor()
   await btn("Указать результат").waitFor()
 
   // Finish workout -> Report / Summary handoff screenshot
@@ -193,14 +193,14 @@ try {
   await page.reload()
   await page.getByText("Завершено сегодня").waitFor()
   await click("Прогресс")
-  await page.getByText("История").waitFor()
+  await page.getByRole("heading", { name: "История", exact: true }).waitFor()
   await click("7 дней")
   await page.getByText("Тренажёр №4").count()
   await checkWidth(390, 844, "progress")
 
   // Check Plan screen with future day override & catalog
   await click("План")
-  await page.getByText("4 недели").waitFor()
+  await page.getByText("4 недели").first().waitFor()
   await click("Каталог")
   await page.getByText("69 упражнений").waitFor()
   await click("Закрыть")

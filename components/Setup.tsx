@@ -349,24 +349,27 @@ export function Setup({
 
           {step === 0 && (
             <>
-              <label>
-                Имя
-                <input
-                  autoComplete="given-name"
-                  maxLength={35}
-                  value={p.name}
-                  placeholder="Как к вам обращаться?"
-                  onChange={(e) => {
-                    setFieldErrors((prev) => ({ ...prev, name: "" }))
-                    edit({ name: e.target.value })
-                  }}
-                />
+              <div className="stack" style={{ gap: 6 }}>
+                <label>
+                  Имя
+                  <input
+                    autoComplete="given-name"
+                    maxLength={35}
+                    aria-invalid={!!fieldErrors.name}
+                    value={p.name}
+                    placeholder="Как к вам обращаться?"
+                    onChange={(e) => {
+                      setFieldErrors((prev) => ({ ...prev, name: "" }))
+                      edit({ name: e.target.value })
+                    }}
+                  />
+                </label>
                 {fieldErrors.name && (
                   <span className="fieldError" role="alert">
                     {fieldErrors.name}
                   </span>
                 )}
-              </label>
+              </div>
 
               <MetricInput
                 id="setup-age"
@@ -415,6 +418,7 @@ export function Setup({
               <button
                 type="button"
                 key={label}
+                aria-label={label}
                 aria-pressed={p.level === i}
                 className={"option formatChoice " + (p.level === i ? "on" : "")}
                 onClick={() => edit({ level: i })}

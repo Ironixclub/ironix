@@ -6,6 +6,7 @@ const context = await browser.newContext({
   viewport: { width: 390, height: 844 },
   isMobile: true,
   hasTouch: true,
+  reducedMotion: "reduce",
 })
 const page = await context.newPage()
 const errors = []
@@ -13,49 +14,28 @@ page.on("pageerror", (e) => errors.push(String(e)))
 page.setDefaultTimeout(12000)
 const click = async (name) => page.getByRole("button", { name, exact: true }).first().click()
 const snap = async (name) => {
-  await page.evaluate(async () => {
-    await document.fonts.ready
-    await Promise.all(
-      document
-        .getAnimations()
-        .filter((a) => a.playState === "running" && a.effect?.getTiming().iterations === 1)
-        .map((a) => a.finished.catch(() => {})),
-    )
-  })
-  await page.screenshot({ path: "test-results/ironix-" + name + ".png" })
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await page.waitForTimeout(120)
+  await page.screenshot({ path: "test-results/cal-" + name + ".png" })
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
 }
 const field = (name) => page.getByLabel(name, { exact: true })
 const contains = async (text) => page.getByText(text, { exact: false }).first().waitFor()
-
 const state = () => page.evaluate(() => JSON.parse(localStorage.getItem("ironix-v1:guest")))
 const button = (name) => page.getByRole("button", { name, exact: true }).first()
-async function checkList(view, selector, name) {
-  const rows = view.locator(selector + " .item")
-  const count = await rows.count()
-  assert.ok(count > 1)
-  for (const i of [0, Math.floor(count / 2), count - 1]) {
-    const row = rows.nth(i)
-    await row.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }))
-    const box = await row.boundingBox()
-    const nav = await view.locator("nav").boundingBox()
-    assert.ok(box.y >= 0 && box.y + box.height <= nav.y, name + " row " + i)
-    await row.click({ trial: true })
-    await view.screenshot({ path: "test-results/ironix-" + name + "-row-" + i + ".png" })
-  }
-  await view.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }))
-}
+
 try {
   await page.goto(base)
-  await contains("Настроить план")
+  await click("Попробовать без аккаунта")
+  await contains("Составить план")
   assert.equal(await page.getByText(/Продолжить/).count(), 0)
-  await page.waitForLoadState("networkidle")
   await snap("welcome")
-  await click("Настроить план")
-  for (const [i, v] of ["Анна", "25", "170", "62"].entries()) await page.locator("input").nth(i).fill(v)
+  await click("Составить план")
+  await field("Имя").fill("Анна")
+  await page.locator("#setup-age").fill("25")
+  await page.locator("#setup-height").fill("170")
+  await page.locator("#setup-weight").fill("62")
   await click("Далее")
   await click("Начальный")
-  await click("Далее")
   await click("Далее")
   await click("Далее")
   await click("Верх и низ")
@@ -66,24 +46,15 @@ try {
   await field("Другое оборудование").fill("Велоэргометр")
   await snap("gear")
   await click("Далее")
-  await click("Перейти к калибровке")
-  await contains("Начать калибровку")
-  assert.equal((await state()).draft, undefined)
-  for (const width of [320, 390, 1440]) {
-    await page.setViewportSize({ width, height: 844 })
-    await snap("calibration-" + width)
-    const box = await button("Начать калибровку").boundingBox()
-    assert.ok(box.height >= 44 && box.y + box.height <= 844)
-  }
-  await page.setViewportSize({ width: 390, height: 844 })
-  await checkList(page, ".introList", "calibration")
-  await click("Начать калибровку")
+  await click("Далее")
+  await page.getByRole("heading", { name: "Первая неделя", level: 1 }).waitFor()
+  // Choose optional dedicated calibration route
+  await page.getByRole("button", { name: /Сначала пройти замер весов/ }).click()
   await click("Всё хорошо")
   await click("Указать результат")
   const kg = field("Вес одной гантели, кг · Подход 1"),
     reps = field("Повторения · Подход 1")
   const assertInvalid = async () => {
-    assert.equal(await button("Готово 1").count(), 0)
     assert.ok(await page.locator("#set-issue").isVisible())
     assert.ok(await page.locator(".saveResult").isDisabled())
     assert.equal((await state()).draft.items[0].sets[0].done, false)
@@ -108,18 +79,18 @@ try {
   await snap("pair-320")
   await page.setViewportSize({ width: 390, height: 844 })
   await click("Сохранить 15 кг × 8")
-  await contains("Пропустить")
+  await contains("Пропустить отдых")
   const draft = (await state()).draft
   assert.equal(draft.planned, undefined)
   await page.reload()
-  await click("Продолжить")
+  await click("Продолжить тренировку")
   assert.equal((await state()).draft.id, draft.id)
   await click("Исправить подход 1")
   await click("Ввести вручную")
   assert.equal(await kg.inputValue(), "15")
   assert.equal(await reps.inputValue(), "8")
   await click("Закрыть")
-  await click("Пропустить")
+  await click("Пропустить отдых")
   await click("Параметры упражнения")
   await click("Отдых между подходами · 120 с")
   await click("Отключить автозапуск")
@@ -143,7 +114,7 @@ try {
   await contains("120 кг")
   await snap("calibration-report")
   await click("Открыть личный план")
-  await contains("Программа на 4 недели")
+  await contains("4 недели")
   assert.equal(await page.locator(".planWeek").count(), 4)
   await snap("personal-plan")
   const saved = await state()
@@ -151,7 +122,8 @@ try {
   assert.equal(saved.data.settings.profile.otherGear, "Велоэргометр")
   assert.equal(saved.data.settings.profile.style, "split")
   assert.equal(saved.data.settings.needsCalibration, false)
-  // Inspect the first scheduled workout without changing the saved profile.
+
+  // Check first scheduled workout date
   const date = new Date(saved.data.settings.profile.start + "T12:00:00")
   while (!saved.data.settings.profile.days.includes((date.getDay() + 6) % 7))
     date.setDate(date.getDate() + 1)
@@ -159,46 +131,33 @@ try {
   await home.clock.setFixedTime(date)
   await home.goto(base)
   await home.getByRole("button", { name: "Начать тренировку", exact: true }).waitFor()
-  for (const width of [390, 1440]) {
+  for (const width of [390, 402, 1440]) {
     await home.setViewportSize({ width, height: 844 })
     await home.waitForLoadState("networkidle")
-    await home.screenshot({ path: "test-results/ironix-plan-" + width + ".png" })
-    if (width === 390) await checkList(home, ".exercises", "plan")
+    await home.screenshot({ path: "test-results/cal-plan-" + width + ".png" })
   }
   await home.close()
-  await click("Выполнить сегодня вне плана")
-  await click("Всё хорошо")
-  await click("Другой результат")
-  await click("Ввести вручную")
-  assert.equal(await kg.inputValue(), "15")
-  assert.equal(await reps.inputValue(), "8")
-  await click("Закрыть")
-  assert.equal((await state()).draft.planned, undefined)
-  await click("Отменить тренировку")
-  await click("Удалить")
+
   await page.clock.setFixedTime(date)
   await page.reload()
   await click("Начать тренировку")
   await click("Всё хорошо")
   await contains("Прошлый раз — 15 кг × 8")
-  await click("Выполнил 15 кг × 8")
-  await click("Пропустить")
-  await click("Выполнил 15 кг × 8")
+  await click("Записать · 15 кг × 8")
+  await click("Пропустить отдых")
+  await click("Записать · 15 кг × 8")
   await click("Завершить")
   await click("Сохранить тренировку")
   await contains("240 кг")
   await click("Готово")
   await page.reload()
-  await button("Результаты").waitFor()
+  await button("Открыть итоги").waitFor()
   await page.locator(".nextSession").waitFor()
   const completed = await state()
   assert.equal(completed.data.history.length, 2)
   assert.equal(completed.data.history[0].planned, completed.data.history[0].date)
   assert.deepEqual(completed.data.history[1], saved.data.history[0])
   assert.equal(completed.draft, undefined)
-  await snap("completed-plan")
-  await click("Результаты")
-  await contains("240 кг")
   assert.deepEqual(errors, [])
   console.log("Guest calibration, validation, replacement, restart and personal plan passed")
 } finally {

@@ -106,13 +106,11 @@ try {
   // 4. Verify sync error banner + manual retry
   failSync = true
   await click("Открыть профиль")
-  await page.getByRole("button", { name: "Повторить", exact: true }).waitFor().catch(async () => {
-    await page.evaluate(() => window.dispatchEvent(new Event("online")))
-    await page.getByText("Ошибка синхронизации").first().waitFor()
-  })
-  failSync = false
   await page.evaluate(() => window.dispatchEvent(new Event("online")))
-  await page.getByText("Сохранено в аккаунте").first().waitFor()
+  await page.locator(".syncBanner.error").waitFor()
+  failSync = false
+  await page.locator(".syncBanner.error").getByRole("button", { name: "Повторить", exact: true }).click()
+  await page.locator("main").getByText("Сохранено в аккаунте").waitFor()
   assert.ok(db.get(userA.id).settings, "User A settings saved to remote store")
 
   // 5. Logout User A and login User B -> zero leakage from User A!

@@ -217,21 +217,26 @@ export function Auth({
                 </button>
               ))}
             </div>
-            <label>
-              Электронная почта
-              <input name="email" type="email" autoComplete="email" placeholder="you@example.com" />
+            <div className="stack" style={{ gap: 4 }}>
+              <label>
+                Электронная почта
+                <input name="email" type="email" autoComplete="email" placeholder="you@example.com" aria-invalid={!!emailError} />
+              </label>
               {emailError && <span className="fieldError">{emailError}</span>}
-            </label>
-            <label>
-              Пароль
-              <input
-                type="password"
-                name="password"
-                autoComplete={signup ? "new-password" : "current-password"}
-                placeholder={signup ? "Не менее 8 символов" : "Ваш пароль"}
-              />
+            </div>
+            <div className="stack" style={{ gap: 4 }}>
+              <label>
+                Пароль
+                <input
+                  type="password"
+                  name="password"
+                  autoComplete={signup ? "new-password" : "current-password"}
+                  placeholder={signup ? "Не менее 8 символов" : "Ваш пароль"}
+                  aria-invalid={!!passwordError}
+                />
+              </label>
               {passwordError && <span className="fieldError">{passwordError}</span>}
-            </label>
+            </div>
             {message && (
               <div className="noticeBox" role="status">
                 <span>{message}</span>

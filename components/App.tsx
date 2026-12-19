@@ -48,7 +48,7 @@ import {
   scheduled,
   streak,
 } from "@/lib/program"
-import { approvalRecordKey, createWorkout, fatiguePreview, total } from "@/lib/training"
+import { approvalRecordKey, createWorkout, fatiguePreview, resumeWorkout, total } from "@/lib/training"
 import { clubEnabled } from "@/lib/club"
 import { Home, Plans, type Screen } from "./Home"
 import { Modal } from "./Shared"
@@ -115,13 +115,15 @@ export function App({ account = false }: { account?: boolean }) {
     }
 
     let active = true
-    const { data } = cloud.auth.onAuthStateChange((_event, session) => {
+    const { data } = cloud.auth.onAuthStateChange((event, session) => {
       if (!active) return
       if (session) {
         setBoot({
           kind: "session",
           user: { id: session.user.id, email: session.user.email ?? "" },
         })
+      } else if (event === "SIGNED_OUT") {
+        setBoot({ kind: "welcome" })
       } else {
         resolveUnauthenticated()
       }
@@ -325,15 +327,17 @@ function Session({
 
   function finish() {
     if (!draft) return
+    const now = Date.now()
+    const settled = draft.pausedAt !== undefined ? resumeWorkout(draft, now) : draft
     const w: Workout = {
-      ...draft,
+      ...settled,
       entry: undefined,
       resting: undefined,
       pausedAt: undefined,
       restPausedMs: undefined,
-      end: Date.now(),
+      end: now,
       restEnd: 0,
-      items: draft.items.filter((m) => m.pain || m.sets.some((s) => s.done)),
+      items: settled.items.filter((m) => m.pain || m.sets.some((s) => s.done)),
     }
     change({
       draft: undefined,
@@ -358,15 +362,17 @@ function Session({
     const doneSets = total(draft).sets
     let nextData = data
     if (doneSets > 0) {
+      const now = Date.now()
+      const settled = draft.pausedAt !== undefined ? resumeWorkout(draft, now) : draft
       const w: Workout = {
-        ...draft,
+        ...settled,
         entry: undefined,
         resting: undefined,
         pausedAt: undefined,
         restPausedMs: undefined,
-        end: Date.now(),
+        end: now,
         restEnd: 0,
-        items: draft.items.filter((m) => m.pain || m.sets.some((s) => s.done)),
+        items: settled.items.filter((m) => m.pain || m.sets.some((s) => s.done)),
       }
       nextData = {
         ...data,
