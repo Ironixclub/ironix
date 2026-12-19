@@ -1,58 +1,83 @@
 "use client"
 import { useEffect, useRef, useState, useCallback, useMemo } from "react"
 import {
-  House,
-  Utensils,
-  Dumbbell,
-  BookOpen,
+  CalendarDays,
   ChartNoAxesCombined,
-  UserRound,
-  ChevronDown,
   Flame,
+  House,
+  RefreshCw,
+  UserRound,
+  Users,
 } from "lucide-react"
 import {
   add,
+  hasConfiguredPlan,
   iso,
-  regions,
   mergeMeasurement,
+  regions,
   starter,
   type Data,
-  type Workout,
-  type Plan,
   type Measurement,
+  type Plan,
+  type PlanOverride,
   type Profile,
+  type Station,
+  type Workout,
 } from "@/lib/model"
-import { cloud, decodeSnapshot, read, save, sync, update, type Store } from "@/lib/storage"
 import {
-  generate,
-  scheduled,
+  clearDeviceCache,
+  cloud,
+  decodeSnapshot,
+  hasGuestChoice,
+  read,
+  save,
+  setGuestChoice,
+  sync,
+  SyncError,
+  update,
+  type Store,
+} from "@/lib/storage"
+import {
+  calibration,
   countsAsSession,
-  streak,
-  recoveryReason,
+  generate,
   isPaused,
+  recoveryReason,
   repeatDue,
   repeatPlan,
+  scheduled,
+  streak,
 } from "@/lib/program"
-import { createWorkout, fatiguePreview } from "@/lib/training"
+import { approvalRecordKey, createWorkout, fatiguePreview, total } from "@/lib/training"
+import { clubEnabled } from "@/lib/club"
 import { Home, Plans, type Screen } from "./Home"
-import { Modal, Library } from "./Shared"
+import { Modal } from "./Shared"
 import { Setup } from "./Setup"
 import { Active } from "./Active"
-import { Report, Progress } from "./Progress"
-import { Nutrition } from "./Nutrition"
-import { upsertMeal } from "@/lib/nutrition"
-import { Auth, ProfilePage } from "./Account"
-const routes = [
-  ["home", "Главная", House],
-  ["plan", "Тренировки", Dumbbell],
-  ["library", "Упражнения", BookOpen],
-  ["nutrition", "Питание", Utensils],
+import { Progress, Report } from "./Progress"
+import { Auth, ProfilePage, Welcome } from "./Account"
+import { Club } from "./Club"
+
+const baseRoutes = [
+  ["home", "Сегодня", House],
+  ["plan", "План", CalendarDays],
   ["progress", "Прогресс", ChartNoAxesCombined],
-  ["profile", "Профиль", UserRound],
 ] as const
+
+const routes = clubEnabled
+  ? ([...baseRoutes, ["club", "Клуб", Users]] as const)
+  : baseRoutes
+
 type Identity = { id: string; email: string }
+type BootState =
+  | { kind: "booting" }
+  | { kind: "welcome" }
+  | { kind: "auth"; mode: "signin" | "signup"; notice: string }
+  | { kind: "session"; user: Identity }
+
 export function App({ account = false }: { account?: boolean }) {
-  const [user, identify] = useState<Identity>()
+  const [boot, setBoot] = useState<BootState>({ kind: "booting" })
+
   useEffect(() => {
     if (process.env.NODE_ENV === "production" && "serviceWorker" in navigator) {
       navigator.serviceWorker
@@ -61,37 +86,124 @@ export function App({ account = false }: { account?: boolean }) {
         .then((r) => r.active?.postMessage(performance.getEntriesByType("resource").map((r) => r.name)))
         .catch(() => {})
     }
-    const guest = { id: "guest", email: "" }
+
+    let urlNotice = ""
+    if (account && typeof window !== "undefined") {
+      const search = new URLSearchParams(window.location.search)
+      const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""))
+      const err = search.get("error_description") || hash.get("error_description")
+      const errCode = search.get("error") || hash.get("error")
+      if (err || errCode) {
+        urlNotice = "Не удалось завершить вход по ссылке. Попробуйте войти снова."
+        window.history.replaceState({}, "", window.location.pathname)
+      }
+    }
+
+    const resolveUnauthenticated = () => {
+      if (hasGuestChoice()) {
+        setBoot({ kind: "session", user: { id: "guest", email: "" } })
+      } else if (account && cloud) {
+        setBoot({ kind: "auth", mode: "signin", notice: urlNotice })
+      } else {
+        setBoot({ kind: "welcome" })
+      }
+    }
+
     if (!cloud) {
-      queueMicrotask(() => identify(guest))
+      queueMicrotask(resolveUnauthenticated)
       return
     }
-    const { data } = cloud.auth.onAuthStateChange((_, session) =>
-      identify(session ? { id: session.user.id, email: session.user.email ?? "" } : guest),
-    )
-    return () => data.subscription.unsubscribe()
-  }, [])
-  if (!user)
+
+    let active = true
+    const { data } = cloud.auth.onAuthStateChange((_event, session) => {
+      if (!active) return
+      if (session) {
+        setBoot({
+          kind: "session",
+          user: { id: session.user.id, email: session.user.email ?? "" },
+        })
+      } else {
+        resolveUnauthenticated()
+      }
+    })
+    return () => {
+      active = false
+      data.subscription.unsubscribe()
+    }
+  }, [account])
+
+  if (boot.kind === "booting") {
     return (
-      <div className="splash">
-        <img src="/brand/ironix-logo.svg" alt="IRONIX" />
+      <div className="splash" aria-busy="true">
+        <img src="/brand/ironix-logo-dark.svg" alt="IRONIX" />
       </div>
     )
-  return <Session key={user.id} user={user} account={account} />
+  }
+
+  if (boot.kind === "welcome") {
+    return (
+      <Welcome
+        cloudAvailable={Boolean(cloud)}
+        onSignup={() => setBoot({ kind: "auth", mode: "signup", notice: "" })}
+        onLogin={() => setBoot({ kind: "auth", mode: "signin", notice: "" })}
+        onGuest={() => {
+          setGuestChoice(true)
+          setBoot({ kind: "session", user: { id: "guest", email: "" } })
+        }}
+      />
+    )
+  }
+
+  if (boot.kind === "auth") {
+    return (
+      <Auth
+        initialMode={boot.mode}
+        initialNotice={boot.notice}
+        backLabel="Назад"
+        back={() => setBoot({ kind: "welcome" })}
+      />
+    )
+  }
+
+  return (
+    <Session
+      key={boot.user.id}
+      user={boot.user}
+      account={account}
+      onResetToWelcome={() => setBoot({ kind: "welcome" })}
+    />
+  )
 }
-function Session({ user: { id, email }, account }: { user: Identity; account: boolean }) {
+
+function Session({
+  user: { id, email },
+  account,
+  onResetToWelcome,
+}: {
+  user: Identity
+  account: boolean
+  onResetToWelcome: () => void
+}) {
   const guest = id === "guest"
   const [today, day] = useState(() => iso())
-  const [screen, setScreen] = useState<Screen>(account && guest ? "auth" : "home")
+  const [screen, setScreen] = useState<Screen>(account && guest && cloud ? "auth" : "home")
   const [ready, ask] = useState<{ plan?: Plan; areas?: string[]; state?: "tired" | "rest" | "pain" }>()
+  const [conflictPlan, setConflictPlan] = useState<{ plan?: Plan } | null>(null)
   const [store, render] = useState<Store>(() => read(id, today))
   const current = useRef(store)
   const unsaved = useRef(false)
+  const syncRunner = useRef<(() => Promise<void>) | null>(null)
   const [error, warn] = useState(""),
-    [offline, setOffline] = useState(false),
+    [syncState, setSyncState] = useState<"local" | "syncing" | "synced" | "pending" | "error">(
+      guest ? "local" : "syncing",
+    ),
+    [syncError, setSyncError] = useState(""),
     [result, show] = useState(""),
     [origin, from] = useState<Screen>("home")
+
   const { data, draft } = store
+  const configured = hasConfiguredPlan(data)
+
   const commit = useCallback(
     (next: Store) => {
       current.current = next
@@ -107,22 +219,31 @@ function Session({ user: { id, email }, account }: { user: Identity; account: bo
     },
     [id],
   )
+
   function change(part: Partial<Store>) {
-    commit(update(current.current, { ...current.current, ...part }, id))
+    const next = update(current.current, { ...current.current, ...part }, id)
+    commit(next)
+    if (!guest && next.pending.length) {
+      setSyncState("pending")
+    }
   }
+
   function patch(part: Partial<Data>) {
     change({ data: { ...current.current.data, ...part } })
   }
+
   function go(s: Screen) {
     setScreen(s)
     window.scrollTo(0, 0)
   }
+
   useEffect(() => {
     function retrySave() {
       if (document.visibilityState === "hidden" && unsaved.current) commit(current.current)
     }
     let busy = false,
       stopped = false
+
     function reload(e: StorageEvent) {
       if (e.key === "ironix-v1:" + id && e.newValue) {
         const fresh = decodeSnapshot(e.newValue, id)
@@ -131,34 +252,43 @@ function Session({ user: { id, email }, account }: { user: Identity; account: bo
         render(fresh)
       }
     }
+
     async function refresh() {
       day(iso())
       if (busy || guest || stopped) return
       busy = true
+      setSyncState("syncing")
+      setSyncError("")
       try {
         const next = await sync(id, current.current, () => current.current)
         if (!stopped) {
           commit(next)
-          setOffline(false)
+          setSyncState(next.pending.length ? "pending" : "synced")
         }
-      } catch {
-        if (!stopped) setOffline(true)
+      } catch (err) {
+        if (!stopped) {
+          setSyncState("error")
+          setSyncError(err instanceof SyncError ? err.message : "Нет связи с сервером")
+        }
       } finally {
         busy = false
       }
     }
-    if (guest) commit(current.current)
+
+    syncRunner.current = refresh
     void refresh()
     const timer = setInterval(() => {
       if (current.current.pending.length || !current.current.synced || guest) void refresh()
       else day(iso())
     }, 30000)
+
     document.addEventListener("visibilitychange", retrySave)
     window.addEventListener("storage", reload)
     window.addEventListener("online", refresh)
     window.addEventListener("focus", refresh)
     return () => {
       stopped = true
+      syncRunner.current = null
       clearInterval(timer)
       document.removeEventListener("visibilitychange", retrySave)
       window.removeEventListener("storage", reload)
@@ -166,35 +296,41 @@ function Session({ user: { id, email }, account }: { user: Identity; account: bo
       window.removeEventListener("focus", refresh)
     }
   }, [guest, id, store.pending.length, commit])
+
   const profile = data.settings?.profile
-  const plans = useMemo(() => generate(profile ?? starter(today), today, data), [data, profile, today])
+  const plans = useMemo(
+    () => (configured && profile ? generate(profile, today, data) : []),
+    [configured, data, profile, today],
+  )
+
   function start(plan?: Plan) {
-    if (!draft && data.settings?.needsCalibration && !plan?.calibration) {
-      go("home")
-      return
-    }
     if (draft) {
-      go("active")
+      setConflictPlan({ plan })
       return
     }
     ask({ plan })
   }
+
   function begin(plan?: Plan, light = false) {
     ask(undefined)
-    if (!draft) change({ draft: createWorkout(data, today, plan, light) })
+    change({ draft: createWorkout(data, today, plan, light) })
     go("active")
   }
+
   function report(w: Workout) {
     show(w.id)
     from(screen === "active" ? "home" : screen)
     go("report")
   }
+
   function finish() {
     if (!draft) return
-    const w = {
+    const w: Workout = {
       ...draft,
       entry: undefined,
       resting: undefined,
+      pausedAt: undefined,
+      restPausedMs: undefined,
       end: Date.now(),
       restEnd: 0,
       items: draft.items.filter((m) => m.pain || m.sets.some((s) => s.done)),
@@ -216,6 +352,38 @@ function Session({ user: { id, email }, account }: { user: Identity; account: bo
     })
     report(w)
   }
+
+  function finishAndStartNext(nextPlan?: Plan) {
+    if (!draft) return
+    const doneSets = total(draft).sets
+    let nextData = data
+    if (doneSets > 0) {
+      const w: Workout = {
+        ...draft,
+        entry: undefined,
+        resting: undefined,
+        pausedAt: undefined,
+        restPausedMs: undefined,
+        end: Date.now(),
+        restEnd: 0,
+        items: draft.items.filter((m) => m.pain || m.sets.some((s) => s.done)),
+      }
+      nextData = {
+        ...data,
+        history: [w, ...data.history.filter((x) => x.id !== w.id)],
+      }
+    }
+    change({ draft: undefined, data: nextData })
+    setConflictPlan(null)
+    ask({ plan: nextPlan })
+  }
+
+  function discardAndStartNext(nextPlan?: Plan) {
+    change({ draft: undefined })
+    setConflictPlan(null)
+    ask({ plan: nextPlan })
+  }
+
   function saveDraft(w?: Workout) {
     const settings = data.settings,
       blocked = settings?.blocked ?? []
@@ -224,41 +392,54 @@ function Session({ user: { id, email }, account }: { user: Identity; account: bo
       change({ draft: w, data: { ...data, settings: { ...settings, blocked: [...blocked, ...pain] } } })
     else change({ draft: w })
   }
+
   function measure(m: Measurement) {
     return mergeMeasurement(data.measurements, m)
   }
-  function setup(p: Profile) {
+
+  function setup(p: Profile, mode: "gradual" | "dedicated") {
     const s = data.settings,
-      archive = s
-        ? [
-            ...s.archive,
-            ...scheduled(s.profile, s.profile.start, add(today, -1)).filter(
-              (d) => data.history.some((w) => w.planned === d) || countsAsSession(data, d),
-            ),
-          ]
-        : []
-    patch({
+      archive =
+        s && configured
+          ? [
+              ...s.archive,
+              ...scheduled(s.profile, s.profile.start, add(today, -1)).filter(
+                (d) => data.history.some((w) => w.planned === d) || countsAsSession(data, d),
+              ),
+            ]
+          : (s?.archive ?? [])
+    const nextData: Data = {
+      ...data,
       settings: {
         ...s,
         profile: p,
-        needsCalibration: !profile?.name || s?.needsCalibration,
+        needsCalibration: mode === "dedicated",
+        calibrationMode: mode,
         blocked: s?.blocked,
         archive,
         pauses: s?.pauses ?? [],
       },
       measurements:
-        !profile?.name || p.weight !== profile.weight
+        !configured || p.weight !== profile?.weight
           ? measure({
               ...data.measurements.find((m) => m.date === today),
               date: today,
               weight: p.weight,
             })
           : data.measurements,
-    })
+    }
+    change({ data: nextData })
+    if (mode === "dedicated") {
+      const cal = calibration(p, today, nextData)
+      if (cal.ids.length && !draft) {
+        ask({ plan: cal })
+      }
+    }
     go("home")
   }
-  function pause() {
-    if (!data.settings) return
+
+  function pauseProgram() {
+    if (!data.settings || !configured) return
     const pauses = [...data.settings.pauses],
       a = pauses.at(-1)
     if (a && !a.to) {
@@ -267,283 +448,468 @@ function Session({ user: { id, email }, account }: { user: Identity; account: bo
     } else pauses.push({ from: today })
     patch({ settings: { ...data.settings, pauses } })
   }
+
+  function saveStations(stations: Station[], defaultStations?: Record<string, string>) {
+    const s = data.settings ?? {
+      profile: starter(today),
+      archive: [],
+      pauses: [],
+    }
+    patch({
+      settings: {
+        ...s,
+        stations,
+        ...(defaultStations ? { defaultStations } : {}),
+      },
+    })
+  }
+
+  function savePlanOverride(date: string, override?: PlanOverride) {
+    if (!data.settings) return
+    const next = { ...(data.settings.planOverrides ?? {}) }
+    if (override) next[date] = override
+    else delete next[date]
+    patch({ settings: { ...data.settings, planOverrides: next } })
+  }
+
   async function logout() {
     if (!cloud) return
     const { error } = await cloud.auth.signOut({ scope: "local" })
     if (error) warn("Не удалось завершить сеанс. Повторите позже.")
   }
+
+  function clearLocal() {
+    clearDeviceCache(id)
+    if (guest) {
+      onResetToWelcome()
+    } else {
+      const fresh = { data: { history: [], measurements: [], approvals: [] }, pending: [] }
+      current.current = fresh
+      render(fresh)
+      void syncRunner.current?.()
+    }
+  }
+
+  const retrySync = () => {
+    void syncRunner.current?.()
+  }
+
+  const statusLabel = guest
+    ? "На устройстве"
+    : syncState === "syncing"
+      ? "Синхронизация…"
+      : syncState === "error"
+        ? "Ошибка синхронизации" + (syncError ? " · " + syncError : "")
+        : syncState === "pending" || store.pending.length
+          ? "На устройстве · ожидает синхронизации"
+          : "Сохранено в аккаунте"
+
   const props = {
     data,
     today,
     plans,
     draft,
+    configured,
     go,
     start,
     report,
+    pauseProgram,
+    saveStations,
+    savePlanOverride,
     postpone: () =>
       data.settings && patch({ settings: { ...data.settings, remindAfter: add(today, 7) } }),
-    review: profile && !draft && repeatDue(data, today) ? repeatPlan(profile, today, data) : undefined,
+    skipCalibration: () =>
+      data.settings && patch({ settings: { ...data.settings, needsCalibration: false } }),
+    review:
+      configured && profile && !draft && repeatDue(data, today)
+        ? repeatPlan(profile, today, data)
+        : undefined,
   }
-  const view =
-    !guest && !store.synced
-      ? "loading"
-      : !profile && screen !== "profile"
-        ? "setup"
-        : screen === "active" && !draft
-          ? "home"
-          : screen
+
+  const needsInitialSync = !guest && !store.synced && !configured && data.history.length === 0
+  const view = needsInitialSync
+    ? "loading"
+    : screen === "active" && !draft
+      ? "home"
+      : screen === "club" && !clubEnabled
+        ? "home"
+        : screen
+
+  const isFocus = view === "active" || view === "setup" || view === "auth" || view === "loading"
   const w = data.history.find((x) => x.id === result)
-  const status = offline
-    ? "Без связи · данные на устройстве"
-    : store.pending.length
-      ? "Ожидает синхронизации"
-      : "Синхронизировано"
+  const navActive = (key: string) => key === view || (view === "report" && key === "progress")
+  const realStreak = configured ? streak(data, today) : 0
+
+  if (view === "auth") {
+    return (
+      <Auth
+        back={() => go("home")}
+        backLabel="В локальный режим"
+        initialMode="signin"
+      />
+    )
+  }
+
   return (
-    <>
-      <header
-        className={
-          view === "active"
-            ? "sessionHeader"
-            : view === "setup" || view === "loading"
-              ? "simpleHeader"
-              : "appHeader"
-        }
-      >
-        <div className="shell top">
-          <button onClick={() => go("home")}>
-            <img className="logo" src="/brand/ironix-logo.svg" alt="IRONIX" />
-          </button>
-          {view !== "active" && view !== "setup" && view !== "loading" && (
-            <nav aria-label="Разделы">
-              {routes.map(([key, label, Icon]) => (
-                <button
-                  key={key}
-                  data-route={key}
-                  aria-current={
-                    key === view || (view === "report" && key === "progress") ? "page" : undefined
-                  }
-                  className={key === view || (view === "report" && key === "progress") ? "chosen" : ""}
-                  onClick={() => go(key)}
-                >
-                  <Icon />
-                  <span>{label}</span>
-                </button>
-              ))}
-            </nav>
-          )}
-          {profile && !data.settings?.needsCalibration && !!profile.name && view === "home" && (
-            <button
-              className="chain"
-              onClick={() => go("profile")}
-              aria-label={"Серия тренировок · " + streak(data, today)}
-            >
-              <Flame />
-              {streak(data, today)}
+    <div className={isFocus ? "appFrame focusMode" : "appFrame"}>
+      {!isFocus && (
+        <aside className="sideNav" aria-label="Боковая навигация">
+          <div className="sideBrand">
+            <button onClick={() => go("home")} aria-label="IRONIX — на главную">
+              <img className="logo" src="/brand/ironix-logo-dark.svg" alt="IRONIX" />
             </button>
-          )}
-          <button className="account" aria-label="Открыть профиль" onClick={() => go("profile")}>
-            <span className="avatar">
-              {profile?.name ? profile.name[0].toUpperCase() : <UserRound />}
-            </span>
-            <span>{profile?.name || (guest ? "Гость" : "Профиль")}</span>
-            <ChevronDown />
-          </button>
-        </div>
-      </header>
-      <main className="shell">
-        {ready && (
-          <Modal title="Как вы сегодня?" close={() => ask(undefined)}>
-            {!ready.state ? (
-              <>
-                {recoveryReason(data, today) && <p>{recoveryReason(data, today)}</p>}
-                <button className="primary" onClick={() => begin(ready.plan)}>
-                  Всё хорошо
-                </button>
-                <button className="option" onClick={() => ask({ ...ready, state: "tired" })}>
-                  Чувствую усталость
-                </button>
-                <button className="option" onClick={() => ask({ ...ready, state: "rest" })}>
-                  Плохо восстановился
-                </button>
-                <button className="option" onClick={() => ask({ ...ready, state: "pain" })}>
-                  Есть дискомфорт или боль
-                </button>
-              </>
-            ) : (
-              <>
-                {ready.state === "tired" ? (
-                  <>
-                    <p>
-                      {fatiguePreview(data, today, ready.plan)} Вес и повторения не повышаем. Оставьте
-                      запас сил.
-                    </p>
-                    <button className="primary" onClick={() => begin(ready.plan, true)}>
-                      Облегчить тренировку
-                    </button>
-                  </>
-                ) : ready.state === "pain" ? (
-                  <>
-                    <h3>Где сегодня дискомфорт?</h3>
-                    <small>
-                      Можно выбрать несколько областей. Отметки останутся только в этом окне.
-                    </small>
-                    <div className="row wrap">
-                      {["Плечо", "Локоть", ...regions.slice(1), "Другая область"].map((area) => {
-                        const selected = ready.areas ?? [],
-                          on = selected.includes(area)
-                        return (
-                          <button
-                            key={area}
-                            className={"chip " + (on ? "on" : "")}
-                            aria-pressed={on}
-                            onClick={() =>
-                              ask({
-                                ...ready,
-                                areas: on ? selected.filter((a) => a !== area) : [...selected, area],
-                              })
-                            }
-                          >
-                            {area}
-                          </button>
-                        )
-                      })}
-                    </div>
-                    <p role="status">
-                      {!!ready.areas?.length &&
-                        "Сегодня беспокоит " + ready.areas.join(", ").toLowerCase() + ". "}
-                      Не тренируйтесь через боль. По этим отметкам нельзя надёжно подобрать замену.
-                      Предлагаем сегодня отдохнуть.
-                    </p>
-                  </>
-                ) : (
-                  <p>Дайте себе время на восстановление.</p>
-                )}
+          </div>
+          {routes.map(([key, label, Icon]) => (
+            <button
+              key={key}
+              data-route={key}
+              aria-current={navActive(key) ? "page" : undefined}
+              className={"navItem " + (navActive(key) ? "chosen" : "")}
+              onClick={() => go(key)}
+            >
+              <Icon />
+              <span>{label}</span>
+            </button>
+          ))}
+          <div className="sideFooter stack" style={{ gap: 6 }}>
+            <button
+              className={"navItem " + (view === "profile" ? "chosen" : "")}
+              aria-label="Открыть профиль"
+              onClick={() => go("profile")}
+            >
+              <span className={view === "profile" ? "avatar light" : "avatar"} style={{ width: 28, height: 28, fontSize: 12 }}>
+                {configured && profile?.name ? profile.name[0].toUpperCase() : <UserRound size={15} />}
+              </span>
+              <span className="grow" style={{ textAlign: "left", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {configured && profile?.name ? profile.name : guest ? "Гость" : "Профиль"}
+              </span>
+            </button>
+            <small style={{ paddingInline: 12 }}>{statusLabel}</small>
+          </div>
+        </aside>
+      )}
+
+      <div>
+        <header
+          className={
+            view === "active"
+              ? "sessionHeader"
+              : isFocus
+                ? "simpleHeader"
+                : "appHeader"
+          }
+        >
+          <div className="shell top">
+            <button onClick={() => go("home")} aria-label="IRONIX — на главную">
+              <img className="logo" src="/brand/ironix-logo-dark.svg" alt="IRONIX" />
+            </button>
+            <div className="headerActions">
+              {configured && view === "home" && (
                 <button
-                  className={ready.state === "tired" ? "secondary" : "primary"}
-                  onClick={() => {
-                    if (data.settings && !isPaused(data.settings, today))
-                      patch({
-                        settings: {
-                          ...data.settings,
-                          restDays: [...(data.settings.restDays ?? []), today],
-                        },
-                      })
-                    ask(undefined)
-                    go("home")
-                  }}
+                  className="chain"
+                  onClick={() => go("progress")}
+                  aria-label={"Серия тренировок · " + realStreak}
                 >
-                  Отдохнуть сегодня
-                </button>
-                <small>Этот день не прервёт серию. Настройки профиля сохранятся.</small>
-                <button className="link" onClick={() => ask({ plan: ready.plan })}>
-                  Назад
-                </button>
-              </>
-            )}
-          </Modal>
-        )}
-        {error && <p role="alert">{error}</p>}
-        {store.recoveryKey && !error && (
-          <p role="alert">
-            Не удалось прочитать прошлую локальную запись. Данные оставлены на устройстве для
-            восстановления. Не очищайте хранилище сайта.
-          </p>
-        )}
-        {offline && view !== "loading" && <small className="mb-4">{status}</small>}
-        {draft && view !== "active" && view !== "home" && view !== "setup" && view !== "plan" && (
-          <button className="secondary w-full mb-5" onClick={() => go("active")}>
-            Продолжить · {draft.title}
-          </button>
-        )}
-        <div className="enter" key={view}>
-          {view === "loading" && (
-            <p>
-              {offline ? "Не удалось загрузить профиль. Проверьте подключение." : "Загрузка профиля…"}
-              {offline && (
-                <button className="secondary ml-2" onClick={logout}>
-                  Выйти
+                  <Flame />
+                  {realStreak}
                 </button>
               )}
-            </p>
-          )}
-          {view === "home" && <Home key={today} {...props} />}
-          {view === "plan" &&
-            (data.settings?.needsCalibration ? <Home {...props} /> : <Plans {...props} />)}
-          {view === "library" && (
-            <div className="stack">
-              <h1>Упражнения</h1>
-              <Library data={data} />
+              <button
+                className="account"
+                aria-label="Открыть профиль"
+                onClick={() => go("profile")}
+              >
+                <span className="avatar">
+                  {configured && profile?.name ? profile.name[0].toUpperCase() : <UserRound />}
+                </span>
+                <span className="accountName">
+                  {configured && profile?.name ? profile.name : guest ? "Гость" : "Профиль"}
+                </span>
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <main className={view === "active" ? "shell activeMain" : "shell"}>
+          {error && (
+            <div className="alertBox" role="alert" style={{ marginBottom: 14 }}>
+              {error}
             </div>
           )}
-          {view === "nutrition" && data.settings && (
-            <Nutrition
-              settings={data.settings}
-              rows={data.meals ?? []}
-              today={today}
-              save={(m) => patch({ meals: upsertMeal(current.current.data.meals, m) })}
-              setGoals={(nutritionGoals) => {
-                const settings = current.current.data.settings
-                if (settings) patch({ settings: { ...settings, nutritionGoals } })
-              }}
-            />
+          {store.recoveryKey && !error && (
+            <div className="alertBox" role="alert" style={{ marginBottom: 14 }}>
+              Не удалось прочитать прошлую локальную запись. Исходная копия оставлена на устройстве для
+              восстановления. Не очищайте хранилище сайта.
+            </div>
           )}
-          {view === "profile" && (
-            <ProfilePage
-              {...{ data, email, go, pause, logout, status }}
-              unblock={(id) => {
-                if (data.settings)
+          {!guest && view !== "loading" && view !== "active" && syncState === "error" && (
+            <div className="syncBanner error" role="status">
+              <span>{statusLabel}</span>
+              <button className="link" onClick={retrySync}>
+                <RefreshCw size={15} />
+                Повторить
+              </button>
+            </div>
+          )}
+          {!guest && view !== "loading" && view !== "active" && syncState === "pending" && (
+            <div className="syncBanner" role="status">
+              <span>{statusLabel}</span>
+              <button className="link" onClick={retrySync}>
+                <RefreshCw size={15} />
+                Синхронизировать
+              </button>
+            </div>
+          )}
+
+          <div className="enter" key={view}>
+            {view === "loading" && (
+              <section className="panel content stack narrow" style={{ marginTop: 24 }}>
+                {syncState === "error" ? (
+                  <>
+                    <h2>Не удалось загрузить профиль</h2>
+                    <p role="alert">{syncError || "Проверьте подключение к интернету."}</p>
+                    <div className="row wrap">
+                      <button className="primary" onClick={retrySync}>
+                        <RefreshCw />
+                        Повторить
+                      </button>
+                      <button className="secondary" onClick={logout}>
+                        Выйти
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <h2>Загрузка профиля…</h2>
+                    <small>Синхронизируем данные вашего аккаунта.</small>
+                  </>
+                )}
+              </section>
+            )}
+
+            {view === "home" && <Home key={today} {...props} />}
+            {view === "plan" && <Plans {...props} />}
+            {view === "club" && clubEnabled && <Club data={data} />}
+            {view === "profile" && (
+              <ProfilePage
+                data={data}
+                email={email}
+                go={go}
+                pause={pauseProgram}
+                logout={logout}
+                status={statusLabel}
+                syncState={syncState}
+                retrySync={retrySync}
+                saveStations={saveStations}
+                clearLocal={clearLocal}
+                unblock={(blockedId) => {
+                  if (data.settings)
+                    patch({
+                      settings: {
+                        ...data.settings,
+                        blocked: data.settings.blocked?.filter((x) => x !== blockedId),
+                      },
+                    })
+                }}
+              />
+            )}
+            {view === "setup" && (
+              <Setup
+                data={data}
+                profile={configured ? profile : undefined}
+                today={today}
+                save={setup}
+                cancel={() => go(configured ? "home" : "profile")}
+              />
+            )}
+            {view === "active" && draft && (
+              <Active
+                w={draft}
+                data={data}
+                save={saveDraft}
+                saveStations={saveStations}
+                finish={finish}
+                back={() => go("home")}
+              />
+            )}
+            {view === "progress" && (
+              <Progress
+                {...props}
+                measure={(m) =>
                   patch({
-                    settings: {
-                      ...data.settings,
-                      blocked: data.settings.blocked?.filter((x) => x !== id),
-                    },
+                    measurements: measure(m),
+                    settings:
+                      m.date === today && m.weight && data.settings && configured && profile
+                        ? { ...data.settings, profile: { ...profile, weight: m.weight } }
+                        : data.settings,
                   })
-              }}
-            />
+                }
+              />
+            )}
+            {view === "report" && w && (
+              <Report
+                {...props}
+                w={w}
+                openPlan={() => go("plan")}
+                correct={(updated) =>
+                  patch({ history: data.history.map((x) => (x.id === updated.id ? updated : x)) })
+                }
+                approve={(a) =>
+                  patch({
+                    approvals: [
+                      a,
+                      ...data.approvals.filter(
+                        (x) => approvalRecordKey(x) !== approvalRecordKey(a),
+                      ),
+                    ],
+                  })
+                }
+                back={() => go(origin)}
+              />
+            )}
+          </div>
+        </main>
+
+        {!isFocus && (
+          <nav className="bottomNav" aria-label="Разделы">
+            {routes.map(([key, label, Icon]) => (
+              <button
+                key={key}
+                data-route={key}
+                aria-current={navActive(key) ? "page" : undefined}
+                className={navActive(key) ? "chosen" : ""}
+                onClick={() => go(key)}
+              >
+                <Icon />
+                <span>{label}</span>
+              </button>
+            ))}
+          </nav>
+        )}
+      </div>
+
+      {conflictPlan && draft && (
+        <Modal title="Есть незавершённая тренировка" close={() => setConflictPlan(null)}>
+          <p>
+            Сейчас открыто занятие «{draft.title}» (подходов записано: {total(draft).sets}). Выберите,
+            что сделать перед стартом новой тренировки.
+          </p>
+          <button
+            className="primary"
+            onClick={() => {
+              setConflictPlan(null)
+              go("active")
+            }}
+          >
+            Продолжить «{draft.title}»
+          </button>
+          {total(draft).sets > 0 && (
+            <button
+              className="secondary"
+              onClick={() => finishAndStartNext(conflictPlan.plan)}
+            >
+              Сохранить текущую и начать новую
+            </button>
           )}
-          {view === "auth" && <Auth back={() => go("home")} />}
-          {view === "setup" && (
-            <Setup
-              data={data}
-              profile={profile}
-              today={today}
-              save={setup}
-              cancel={() => go("profile")}
-            />
+          <button
+            className="outline danger"
+            onClick={() => discardAndStartNext(conflictPlan.plan)}
+          >
+            Удалить черновик и начать новую
+          </button>
+        </Modal>
+      )}
+
+      {ready && (
+        <Modal title="Как вы сегодня?" close={() => ask(undefined)}>
+          {!ready.state ? (
+            <>
+              {recoveryReason(data, today) && <p>{recoveryReason(data, today)}</p>}
+              <button className="primary" onClick={() => begin(ready.plan)}>
+                Всё хорошо
+              </button>
+              <button className="option" onClick={() => ask({ ...ready, state: "tired" })}>
+                Чувствую усталость
+              </button>
+              <button className="option" onClick={() => ask({ ...ready, state: "rest" })}>
+                Плохо восстановился
+              </button>
+              <button className="option" onClick={() => ask({ ...ready, state: "pain" })}>
+                Есть дискомфорт или боль
+              </button>
+            </>
+          ) : (
+            <>
+              {ready.state === "tired" ? (
+                <>
+                  <p>
+                    {fatiguePreview(data, today, ready.plan)} Вес и повторения не повышаем. Оставьте
+                    запас сил.
+                  </p>
+                  <button className="primary" onClick={() => begin(ready.plan, true)}>
+                    Облегчить тренировку
+                  </button>
+                </>
+              ) : ready.state === "pain" ? (
+                <>
+                  <h3>Где сегодня дискомфорт?</h3>
+                  <small>
+                    Можно выбрать несколько областей. Отметки останутся только в этом окне.
+                  </small>
+                  <div className="row wrap">
+                    {["Плечо", "Локоть", ...regions.slice(1), "Другая область"].map((area) => {
+                      const selected = ready.areas ?? [],
+                        on = selected.includes(area)
+                      return (
+                        <button
+                          key={area}
+                          className={"chip " + (on ? "dangerOn" : "")}
+                          aria-pressed={on}
+                          onClick={() =>
+                            ask({
+                              ...ready,
+                              areas: on ? selected.filter((a) => a !== area) : [...selected, area],
+                            })
+                          }
+                        >
+                          {area}
+                        </button>
+                      )
+                    })}
+                  </div>
+                  <p role="status">
+                    {!!ready.areas?.length &&
+                      "Сегодня беспокоит " + ready.areas.join(", ").toLowerCase() + ". "}
+                    Не тренируйтесь через боль. Предлагаем сегодня отдохнуть.
+                  </p>
+                </>
+              ) : (
+                <p>Дайте себе время на восстановление.</p>
+              )}
+              <button
+                className={ready.state === "tired" ? "secondary" : "primary"}
+                onClick={() => {
+                  if (data.settings && !isPaused(data.settings, today))
+                    patch({
+                      settings: {
+                        ...data.settings,
+                        restDays: [...(data.settings.restDays ?? []), today],
+                      },
+                    })
+                  ask(undefined)
+                  go("home")
+                }}
+              >
+                Отдохнуть сегодня
+              </button>
+              <small>Этот день не прервёт серию. Настройки программы сохранятся.</small>
+              <button className="link" onClick={() => ask({ plan: ready.plan })}>
+                Назад
+              </button>
+            </>
           )}
-          {view === "active" && draft && (
-            <Active w={draft} data={data} save={saveDraft} finish={finish} back={() => go("home")} />
-          )}
-          {view === "progress" && (
-            <Progress
-              {...props}
-              measure={(m) =>
-                patch({
-                  measurements: measure(m),
-                  settings:
-                    m.date === today && m.weight && data.settings && profile?.name
-                      ? { ...data.settings, profile: { ...profile, weight: m.weight } }
-                      : data.settings,
-                })
-              }
-            />
-          )}
-          {view === "report" && w && (
-            <Report
-              {...props}
-              w={w}
-              openPlan={() => go("plan")}
-              correct={(updated) =>
-                patch({ history: data.history.map((x) => (x.id === updated.id ? updated : x)) })
-              }
-              approve={(a) =>
-                patch({ approvals: [a, ...data.approvals.filter((x) => x.exercise !== a.exercise)] })
-              }
-              back={() => go(origin)}
-            />
-          )}
-        </div>
-      </main>
-    </>
+        </Modal>
+      )}
+    </div>
   )
 }

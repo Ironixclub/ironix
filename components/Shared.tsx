@@ -3,13 +3,13 @@ import type { Movement } from "@/lib/model"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { X, ChevronRight, Search, Check, Plus, ArrowRightLeft } from "lucide-react"
 import { goals, catalog, exercise, groups, muscles, gear, levels, type Muscle } from "@/lib/catalog"
-import { type Target, type Workout, type Data, dateLabel } from "@/lib/model"
-import { allowed } from "@/lib/program"
+import { type Target, type Workout, type Data, dateLabel, countExercises } from "@/lib/model"
+import { allowed, secondaryExcluded } from "@/lib/program"
 import { baseline, pair, working, last } from "@/lib/training"
+import { resolveExerciseMedia } from "@/lib/media"
 import gearArt from "@/lib/gear-art.json"
 import details from "@/lib/movement-detail.json"
 import atlas from "@/lib/illustrations.json"
-import { countExercises } from "@/lib/model"
 import { Body } from "./Body"
 export function VolumeInfo() {
   const [opened, set] = useState(false)
@@ -123,9 +123,11 @@ export function ExRow({
   action,
   previous,
   note,
+  stationLabel,
 }: {
   id: string
   note?: string
+  stationLabel?: string
   previous?: Workout
   target?: Target
   click: () => void
@@ -139,12 +141,18 @@ export function ExRow({
       <span className="grow">
         <b>{e.name}</b>
         <small>
-          {muscles[e.main]} ·{" "}
+          {muscles[e.main]}
+          {stationLabel ? " · " + stationLabel : ""} ·{" "}
           {note ??
             (target
               ? target.sets + " × " + target.low + "–" + target.high + " повт."
               : e.equipment.map((i) => gear[i]).join(", "))}
         </small>
+        {e.secondary.length > 0 && !target && !note && (
+          <small>
+            Вторичная нагрузка: {e.secondary.map((g) => muscles[g].toLowerCase()).join(", ")}
+          </small>
+        )}
         {prev && !prev.pain && (
           <small>
             Ранее ·{" "}
@@ -271,7 +279,7 @@ export function Details({
           </div>
         )}
         <button className="secondary" onClick={() => ask(true)}>
-          Наставник
+          Инструкция и разбор
         </button>
         {mentor && (
           <Mentor
@@ -302,11 +310,26 @@ export function Details({
         <p>
           Основная группа — {muscles[e.main].toLowerCase()}.
           {e.secondary.length > 0 &&
-            " Также работают " + e.secondary.map((g) => muscles[g].toLowerCase()).join(", ") + "."}
+            " Вторичная нагрузка — " + e.secondary.map((g) => muscles[g].toLowerCase()).join(", ") + "."}
         </p>
+        {profile && secondaryExcluded(current, profile.avoid).length > 0 && (
+          <div className="alertBox" role="status">
+            Затрагивает исключённую группу:{" "}
+            {secondaryExcluded(current, profile.avoid)
+              .map((g) => muscles[g].toLowerCase())
+              .join(", ")}
+            .
+          </div>
+        )}
         <small>Иллюстрация для поиска упражнения. Технику уточните у тренера.</small>
         <GuideDetails id={current} />
-        {e.video && <video controls src={e.video} />}
+        {(() => {
+          const media = resolveExerciseMedia(e)
+          if (media.kind === "media" && media.media.type === "video") {
+            return <video controls poster={media.media.poster} src={media.media.url} />
+          }
+          return null
+        })()}
         {w && (
           <div>
             <b>Последний раз · {dateLabel(w.date)}</b>
@@ -429,22 +452,20 @@ export function Library({
             </button>
           )}
         </div>
-        {!choose && (
-          <details
-            className="mapFilter"
-            open={typeof window !== "undefined" && window.innerWidth > 800}
-          >
-            <summary>Выбрать на карте</summary>
-            <Body
-              zoom
-              selected={filter ? [filter] : []}
-              toggle={(m) => setFilter(m === filter ? "" : m)}
-            />
-            <small className="text-center">
-              {filter ? muscles[filter] : "Выберите основную группу мышц"}
-            </small>
-          </details>
-        )}
+        <details
+          className="mapFilter"
+          open={!choose && typeof window !== "undefined" && window.innerWidth > 800}
+        >
+          <summary>Карта мышц</summary>
+          <Body
+            zoom
+            selected={filter ? [filter] : []}
+            toggle={(m) => setFilter(m === filter ? "" : m)}
+          />
+          <small className="text-center">
+            {filter ? muscles[filter] : "Выберите основную группу мышц"}
+          </small>
+        </details>
       </aside>
       <div className={choose ? "list" : "list panel content"}>
         <div className="between listTitle">

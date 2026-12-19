@@ -1,106 +1,272 @@
 import { useState } from "react"
-import { ArrowLeft, LogIn, LogOut, Pause, Play, Settings2, UserRound } from "lucide-react"
+import {
+  ArrowLeft,
+  Check,
+  LogIn,
+  LogOut,
+  Pause,
+  Pencil,
+  Play,
+  RefreshCw,
+  Settings2,
+  Trash2,
+  UserRound,
+} from "lucide-react"
 import { exercise, goals, levels } from "@/lib/catalog"
 import { streak } from "@/lib/program"
-import { iso, weekDays, type Data, type Profile } from "@/lib/model"
+import { hasConfiguredPlan, iso, weekDays, type Data, type Profile, type Station } from "@/lib/model"
 import { energyEstimate } from "@/lib/energy"
+import { loadModeLabels } from "@/lib/training"
 import { cloud } from "@/lib/storage"
+import { Modal } from "./Shared"
 import type { Screen } from "./Home"
 
-export function Auth({ back }: { back: () => void }) {
-  const [signup, toggle] = useState(false),
-    [busy, set] = useState(false),
-    [message, show] = useState("")
+export function Welcome({
+  cloudAvailable,
+  authNotice,
+  onLogin,
+  onSignup,
+  onGuest,
+}: {
+  cloudAvailable: boolean
+  authNotice?: string
+  onLogin: () => void
+  onSignup: () => void
+  onGuest: () => void
+}) {
   return (
-    <section className="panel content stack narrow access">
-      <button className="link self-start" onClick={back}>
-        <ArrowLeft />В гостевой режим
-      </button>
-      <div className="kicker">Личный аккаунт</div>
-      <h1>{signup ? "Регистрация" : "Вход"}</h1>
-      {cloud ? (
-        <form
-          aria-busy={busy}
-          className="stack"
-          onSubmit={async (e) => {
-            e.preventDefault()
-            if (!cloud || busy) return
-            const f = new FormData(e.currentTarget),
-              email = String(f.get("email")).trim(),
-              password = String(f.get("password"))
-            set(true)
-            show("")
-            try {
-              const result = signup
-                ? await cloud.auth.signUp({
-                    email,
-                    password,
-                    options: { emailRedirectTo: location.origin + "/account" },
-                  })
-                : await cloud.auth.signInWithPassword({ email, password })
-              if (result.error)
-                show(
-                  result.error.code === "invalid_credentials"
-                    ? "Проверьте адрес и пароль."
-                    : result.error.code === "email_not_confirmed"
-                      ? "Подтвердите адрес по ссылке в письме."
-                      : "Не удалось выполнить запрос. Проверьте данные или попробуйте позже.",
-                )
-              else if (!result.data.session) show("Проверьте почту для подтверждения адреса.")
-            } catch {
-              show("Нет связи. Попробуйте ещё раз.")
-            } finally {
-              set(false)
-            }
-          }}
-        >
-          <div className="switcher">
-            {["Вход", "Регистрация"].map((name, i) => (
-              <button
-                type="button"
-                key={name}
-                disabled={busy}
-                aria-pressed={signup === !!i}
-                onClick={() => {
-                  show("")
-                  toggle(!!i)
-                }}
-              >
-                {name}
-              </button>
-            ))}
-          </div>
-          <label>
-            Электронная почта
-            <input name="email" type="email" autoComplete="email" required />
-          </label>
-          <label>
-            Пароль
-            <input
-              type="password"
-              name="password"
-              minLength={signup ? 8 : undefined}
-              autoComplete={signup ? "new-password" : "current-password"}
-              placeholder={signup ? "Не менее 8 символов" : "Ваш пароль"}
-              required
-            />
-          </label>
-          {message && <p role="status">{message}</p>}
-          <button className="primary" disabled={busy}>
-            {busy ? "Подождите…" : signup ? "Создать аккаунт" : "Войти"}
-          </button>
+    <div className="welcomeEntry">
+      <section className="welcomeCard">
+        <img className="logo" src="/brand/ironix-logo-dark.svg" alt="IRONIX" />
+        <div className="stack" style={{ gap: 6 }}>
+          <span className="kicker">Бесплатная бета</span>
+          <h1>Дневник силовых тренировок</h1>
+          <p>
+            Настройте программу под своё оборудование, записывайте подходы одной рукой и следите за
+            реальным прогрессом.
+          </p>
+        </div>
 
-          <small>Гостевые данные останутся отдельно на этом устройстве.</small>
-        </form>
-      ) : (
-        <p role="status">
-          Вход и регистрация пока недоступны. Продолжайте тренироваться в гостевом режиме. Записи
-          останутся в этом браузере.
-        </p>
-      )}
-    </section>
+        {authNotice && (
+          <div className="noticeBox" role="status">
+            {authNotice}
+          </div>
+        )}
+
+        {cloudAvailable ? (
+          <div className="stack" style={{ gap: 10 }}>
+            <button className="primary" onClick={onSignup}>
+              Создать аккаунт
+            </button>
+            <button className="secondary" onClick={onLogin}>
+              <LogIn />
+              Войти
+            </button>
+            <button className="outline" onClick={onGuest}>
+              Попробовать без аккаунта
+            </button>
+            <small className="text-center">
+              Тренировки сохранятся только в этом браузере.
+            </small>
+          </div>
+        ) : (
+          <div className="stack" style={{ gap: 10 }}>
+            <div className="noticeBox" role="status">
+              <b>Локальный режим</b>
+              <small>
+                Облачный вход пока не настроен на этом адресе. Приложение полностью работает на
+                устройстве без регистрации.
+              </small>
+            </div>
+            <button className="primary" onClick={onGuest}>
+              Попробовать без аккаунта
+            </button>
+            <small className="text-center">
+              Тренировки сохранятся только в этом браузере.
+            </small>
+          </div>
+        )}
+      </section>
+    </div>
   )
 }
+
+export function Auth({
+  back,
+  initialMode = "signin",
+  initialNotice = "",
+  backLabel = "Назад",
+}: {
+  back: () => void
+  initialMode?: "signin" | "signup"
+  initialNotice?: string
+  backLabel?: string
+}) {
+  const [signup, toggle] = useState(initialMode === "signup"),
+    [busy, set] = useState(false),
+    [message, show] = useState(initialNotice),
+    [unconfirmedEmail, setUnconfirmed] = useState(""),
+    [emailError, setEmailError] = useState(""),
+    [passwordError, setPasswordError] = useState("")
+
+  async function resendConfirmation() {
+    if (!cloud || !unconfirmedEmail || busy) return
+    set(true)
+    try {
+      const { error } = await cloud.auth.resend({
+        type: "signup",
+        email: unconfirmedEmail,
+        options: { emailRedirectTo: location.origin + "/account" },
+      })
+      show(
+        error
+          ? "Не удалось повторно отправить письмо. Попробуйте позже."
+          : "Письмо с подтверждением отправлено повторно. Проверьте почту.",
+      )
+    } catch {
+      show("Нет связи. Попробуйте ещё раз.")
+    } finally {
+      set(false)
+    }
+  }
+
+  return (
+    <div className="welcomeEntry">
+      <section className="welcomeCard access">
+        <button className="link self-start" onClick={back}>
+          <ArrowLeft />
+          {backLabel}
+        </button>
+        <div className="stack" style={{ gap: 4 }}>
+          <span className="kicker">Личный аккаунт</span>
+          <h1>{signup ? "Создать аккаунт" : "Вход"}</h1>
+        </div>
+        {cloud ? (
+          <form
+            noValidate
+            aria-busy={busy}
+            className="stack"
+            onSubmit={async (e) => {
+              e.preventDefault()
+              if (!cloud || busy) return
+              const f = new FormData(e.currentTarget),
+                email = String(f.get("email") ?? "").trim(),
+                password = String(f.get("password") ?? "")
+              setEmailError("")
+              setPasswordError("")
+              show("")
+              setUnconfirmed("")
+              let bad = false
+              if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+                setEmailError("Введите корректный адрес электронной почты.")
+                bad = true
+              }
+              if (signup && password.length < 8) {
+                setPasswordError("Пароль должен содержать не менее 8 символов.")
+                bad = true
+              } else if (!signup && !password) {
+                setPasswordError("Введите пароль.")
+                bad = true
+              }
+              if (bad) return
+              set(true)
+              try {
+                const result = signup
+                  ? await cloud.auth.signUp({
+                      email,
+                      password,
+                      options: { emailRedirectTo: location.origin + "/account" },
+                    })
+                  : await cloud.auth.signInWithPassword({ email, password })
+                if (result.error) {
+                  if (result.error.code === "email_not_confirmed") {
+                    setUnconfirmed(email)
+                    show("Подтвердите адрес по ссылке в письме.")
+                  } else if (result.error.code === "invalid_credentials") {
+                    show("Проверьте адрес и пароль.")
+                  } else {
+                    show("Не удалось выполнить запрос. Проверьте данные или попробуйте позже.")
+                  }
+                } else if (!result.data.session) {
+                  setUnconfirmed(email)
+                  show("Проверьте почту: мы отправили ссылку для подтверждения аккаунта.")
+                }
+              } catch {
+                show("Нет связи. Попробуйте ещё раз.")
+              } finally {
+                set(false)
+              }
+            }}
+          >
+            <div className="switcher">
+              {["Вход", "Регистрация"].map((name, i) => (
+                <button
+                  type="button"
+                  key={name}
+                  disabled={busy}
+                  aria-pressed={signup === !!i}
+                  onClick={() => {
+                    show("")
+                    setEmailError("")
+                    setPasswordError("")
+                    setUnconfirmed("")
+                    toggle(!!i)
+                  }}
+                >
+                  {name}
+                </button>
+              ))}
+            </div>
+            <label>
+              Электронная почта
+              <input name="email" type="email" autoComplete="email" placeholder="you@example.com" />
+              {emailError && <span className="fieldError">{emailError}</span>}
+            </label>
+            <label>
+              Пароль
+              <input
+                type="password"
+                name="password"
+                autoComplete={signup ? "new-password" : "current-password"}
+                placeholder={signup ? "Не менее 8 символов" : "Ваш пароль"}
+              />
+              {passwordError && <span className="fieldError">{passwordError}</span>}
+            </label>
+            {message && (
+              <div className="noticeBox" role="status">
+                <span>{message}</span>
+                {unconfirmedEmail && (
+                  <button
+                    type="button"
+                    className="link self-start"
+                    disabled={busy}
+                    onClick={resendConfirmation}
+                  >
+                    Отправить письмо повторно
+                  </button>
+                )}
+              </div>
+            )}
+            <button className="primary" disabled={busy}>
+              {busy ? "Подождите…" : signup ? "Создать аккаунт" : "Войти"}
+            </button>
+            <small>
+              Гостевые данные хранятся отдельно и не объединяются с аккаунтом без согласия.
+            </small>
+          </form>
+        ) : (
+          <div className="noticeBox" role="status">
+            <b>Облачный вход пока недоступен</b>
+            <small>
+              Продолжайте тренироваться без аккаунта. Записи сохранятся только в этом браузере.
+            </small>
+          </div>
+        )}
+      </section>
+    </div>
+  )
+}
+
 export function Energy({ profile }: { profile: Profile }) {
   const [sex, selectSex] = useState(""),
     [category, selectCategory] = useState(""),
@@ -136,9 +302,7 @@ export function Energy({ profile }: { profile: Profile }) {
           </select>
         </label>
         <small>
-          Учитывайте весь день, включая работу и дорогу. Сверх бытовых дел час быстрой ходьбы в день —
-          пример небольшой активности. Высокая и очень высокая предполагают несколько продолжительных
-          нагрузок в день. Если сомневаетесь, сверьте примеры в{" "}
+          Учитывайте весь день, включая работу и дорогу. Если сомневаетесь, сверьте примеры в{" "}
           <a
             target="_blank"
             rel="noreferrer"
@@ -150,7 +314,7 @@ export function Energy({ profile }: { profile: Profile }) {
         </small>
         <label className="row">
           <input type="checkbox" checked={confirmed} onChange={(e) => confirm(e.target.checked)} />
-          Данные актуальны, ограничения формулы ко мне не относятся
+          <span>Данные актуальны, ограничения формулы ко мне не относятся</span>
         </label>
         <div role="status">
           {value !== undefined ? (
@@ -160,13 +324,13 @@ export function Energy({ profile }: { profile: Profile }) {
           )}
         </div>
         <small>
-          Оценка EER округлена до 50 ккал. Индивидуальные затраты и ошибка выбора активности могут
-          заметно изменить результат. Дефицит не назначается. Ответы в этом блоке не записываются.
+          Оценка EER округлена до 50 ккал. Дефицит не назначается. Ответы в этом блоке не записываются.
         </small>
       </div>
     </details>
   )
 }
+
 export function ProfilePage({
   data,
   email,
@@ -174,28 +338,44 @@ export function ProfilePage({
   pause,
   logout,
   status,
+  syncState,
+  retrySync,
   unblock,
+  saveStations,
+  clearLocal,
 }: {
-  unblock: (id: string) => void
   data: Data
   email: string
   go: (s: Screen) => void
   pause: () => void
   logout: () => void
   status: string
+  syncState: "local" | "syncing" | "synced" | "pending" | "error"
+  retrySync: () => void
+  unblock: (id: string) => void
+  saveStations: (stations: Station[]) => void
+  clearLocal: () => void
 }) {
+  const configured = hasConfiguredPlan(data)
   const s = data.settings,
     p = s?.profile,
-    paused = s?.pauses.some((a) => !a.to)
+    paused = !!s?.pauses.some((a) => !a.to)
+  const stations = s?.stations ?? []
+  const [confirmClear, setConfirmClear] = useState(false)
+  const [editingStation, setEditingStation] = useState<Station | null>(null)
+  const [stationName, setStationName] = useState("")
+
   return (
     <div className="profileGrid">
       <h1>Профиль</h1>
       <section className="panel content stack identity">
         <div className="row">
-          <span className="avatar">{p?.name ? p.name[0].toUpperCase() : <UserRound />}</span>
-          <div>
-            <h2>{p?.name || "Атлет"}</h2>
-            <small>{email || "Локальный гостевой режим"}</small>
+          <span className="avatar">
+            {configured && p?.name ? p.name[0].toUpperCase() : <UserRound />}
+          </span>
+          <div className="grow">
+            <h2>{configured && p?.name ? p.name : email ? "Аккаунт" : "Гостевой режим"}</h2>
+            <small>{email || "Локальное хранение на устройстве"}</small>
           </div>
         </div>
         <div className="numbers">
@@ -204,54 +384,58 @@ export function ProfilePage({
             <small>Тренировок</small>
           </div>
           <div>
-            <strong>{streak(data, iso())}</strong>
+            <strong>{configured ? streak(data, iso()) : 0}</strong>
             <small>Серия по плану</small>
           </div>
         </div>
-        {email ? (
-          <p>{status}</p>
-        ) : (
-          <p>Данные хранятся только в этом браузере. При очистке данных сайта они будут удалены.</p>
-        )}
+        <div className={syncState === "error" ? "alertBox" : "noticeBox"} role="status">
+          <div className="between wrap">
+            <b>{status}</b>
+            {email && (syncState === "error" || syncState === "pending") && (
+              <button className="link" onClick={retrySync}>
+                <RefreshCw size={15} />
+                Повторить
+              </button>
+            )}
+          </div>
+          <small>
+            {email
+              ? "Незавершённый черновик тренировки хранится только на этом устройстве до сохранения."
+              : "Тренировки сохранятся только в этом браузере. При очистке данных сайта они будут удалены."}
+          </small>
+        </div>
         {(p?.elbow || !!p?.regions?.length) && (
           <small>
-            {[p.elbow ? "Локоть" : "", ...(p.regions ?? [])].filter(Boolean).join(", ")} · Отметки не
-            меняют план и нагрузку.
+            {[p.elbow ? "Локоть" : "", ...(p.regions ?? [])].filter(Boolean).join(", ")} · Старые
+            отметки сохранены и не меняют план автоматически.
           </small>
         )}
         <button className="primary" onClick={() => go("setup")}>
           <Settings2 />
-          {p?.name ? "Изменить профиль и план" : "Настроить профиль"}
+          {configured ? "Изменить программу" : "Составить план"}
         </button>
         {email ? (
           <button className="secondary" onClick={logout}>
             <LogOut />
-            Выйти
+            Выйти из аккаунта
           </button>
-        ) : (
+        ) : cloud ? (
           <button className="secondary" onClick={() => go("auth")}>
             <LogIn />
-            Вход и регистрация
+            Войти или создать аккаунт
           </button>
+        ) : (
+          <small>Облачный вход не подключён — доступен локальный режим.</small>
         )}
+        <button className="link danger self-start" onClick={() => setConfirmClear(true)}>
+          <Trash2 size={15} />
+          Очистить данные на этом устройстве
+        </button>
       </section>
-      {!!s?.blocked?.length && (
+
+      {configured && p && (
         <section className="panel content stack">
-          <h2>Исключено из-за боли</h2>
-          <p>Возвращайте упражнение только после консультации со специалистом.</p>
-          {s.blocked.map((id) => (
-            <div key={id} className="stack">
-              <b>{exercise(id).name}</b>
-              <button className="secondary" onClick={() => unblock(id)}>
-                Снять ограничение
-              </button>
-            </div>
-          ))}
-        </section>
-      )}
-      {p && (
-        <section className="panel content stack">
-          <h2>{p.name ? "Моя программа" : "Стартовая программа"}</h2>
+          <h2>Моя программа</h2>
           <p>
             {goals[p.goal]} · {levels[p.level]} уровень
           </p>
@@ -265,21 +449,119 @@ export function ProfilePage({
             {paused ? (
               <>
                 <Play />
-                Возобновить план
+                Возобновить программу
               </>
             ) : (
               <>
                 <Pause />
-                Поставить план на паузу
+                Пауза программы
               </>
             )}
           </button>
           <small>
-            При болезни или травме возьмите паузу. Дни отдыха и паузы не прерывают серию. В зачёт идут
-            выполненные по плану тренировки.
+            При болезни или отпуске поставьте программу на паузу — серия не прервётся. Это отдельно от
+            паузы внутри активного занятия.
           </small>
-          {p.name && p.age >= 19 && <Energy key={[p.age, p.height, p.weight].join("-")} profile={p} />}
+          {p.age >= 19 && <Energy key={[p.age, p.height, p.weight].join("-")} profile={p} />}
         </section>
+      )}
+
+      {!!s?.blocked?.length && (
+        <section className="panel content stack">
+          <h2>Исключено из-за боли</h2>
+          <p>Возвращайте упражнение только после консультации со специалистом.</p>
+          {s.blocked.map((id) => (
+            <div key={id} className="between wrap">
+              <b>{exercise(id).name}</b>
+              <button className="outline" onClick={() => unblock(id)}>
+                Снять ограничение
+              </button>
+            </div>
+          ))}
+        </section>
+      )}
+
+      {stations.length > 0 && (
+        <section className="panel content stack">
+          <h2>Станции в зале</h2>
+          <small>
+            Отображаемое название можно менять без потери истории. Разные станции хранят отдельные
+            веса.
+          </small>
+          {stations.map((st) => (
+            <div key={st.id} className="between">
+              <div className="grow">
+                <b>{st.label}</b>
+                <small>
+                  {exercise(st.exercise).name}
+                  {st.loadMode ? " · " + loadModeLabels[st.loadMode] : ""}
+                  {st.kgStep ? " · шаг " + String(st.kgStep).replace(".", ",") + " кг" : ""}
+                </small>
+              </div>
+              <button
+                className="circle small"
+                aria-label={"Переименовать " + st.label}
+                onClick={() => {
+                  setEditingStation(st)
+                  setStationName(st.label)
+                }}
+              >
+                <Pencil size={15} />
+              </button>
+            </div>
+          ))}
+        </section>
+      )}
+
+      {editingStation && (
+        <Modal title="Название станции" close={() => setEditingStation(null)}>
+          <label>
+            Отображаемое название
+            <input
+              maxLength={60}
+              value={stationName}
+              onChange={(e) => setStationName(e.target.value)}
+            />
+          </label>
+          <small>История весов и подтверждённые прибавки останутся привязанными к этой станции.</small>
+          <button
+            className="primary"
+            disabled={!stationName.trim()}
+            onClick={() => {
+              saveStations(
+                stations.map((st) =>
+                  st.id === editingStation.id ? { ...st, label: stationName.trim() } : st,
+                ),
+              )
+              setEditingStation(null)
+            }}
+          >
+            <Check />
+            Сохранить
+          </button>
+        </Modal>
+      )}
+
+      {confirmClear && (
+        <Modal title="Очистить данные на устройстве?" close={() => setConfirmClear(false)}>
+          <p>
+            Будут удалены локальный профиль, история, замеры и незавершённый черновик этого браузера
+            {email ? ". Данные, уже сохранённые в аккаунте, останутся в облаке." : "."}
+          </p>
+          <button
+            className="primary"
+            style={{ background: "var(--color-ember)", borderColor: "var(--color-ember)" }}
+            onClick={() => {
+              setConfirmClear(false)
+              clearLocal()
+            }}
+          >
+            Удалить локальные данные
+          </button>
+          <button className="secondary" onClick={() => setConfirmClear(false)}>
+            Отмена
+          </button>
+        </Modal>
       )}
     </div>
   )

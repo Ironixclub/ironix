@@ -1,5 +1,13 @@
 import { useState } from "react"
-import { CalendarDays, ChevronLeft, ChevronRight, Check, LockKeyhole, Plus, Trophy } from "lucide-react"
+import {
+  CalendarDays,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  LockKeyhole,
+  Plus,
+  Trophy,
+} from "lucide-react"
 import { exercise } from "@/lib/catalog"
 import {
   add,
@@ -8,34 +16,41 @@ import {
   iso,
   local,
   monday,
+  parseMeasurement,
   weekday,
   weekDays,
+  type Approval,
   type Data,
   type Measurement,
-  parseMeasurement,
-  type Workout,
   type Movement,
-  type Approval,
   type Plan,
+  type Workout,
 } from "@/lib/model"
 import {
+  approvalRecordKey,
   comparison,
-  working,
-  weightLabel,
   correctSet,
-  totals,
-  validEntry,
-  achievements,
+  effectiveLoadMode,
   last,
+  loadModeLabels,
+  movementKey,
+  nextWorkoutAction,
   peak,
   recommend,
   records,
+  resolveStationLabel,
   total,
+  totals,
+  validEntry,
+  weightLabel,
+  working,
 } from "@/lib/training"
 import { isPaused } from "@/lib/program"
-import { Illustration, VolumeInfo, Modal } from "./Shared"
+import { Illustration, Modal, VolumeInfo } from "./Shared"
 import type { HomeProps } from "./Home"
+
 const fmt = (n: number) => n.toLocaleString("ru-RU", { maximumFractionDigits: 2 })
+
 function Numbers({ values }: { values: [string, string | number][] }) {
   return (
     <div className="numbers">
@@ -51,6 +66,7 @@ function Numbers({ values }: { values: [string, string | number][] }) {
     </div>
   )
 }
+
 function Suggestion({
   m,
   w,
@@ -64,20 +80,38 @@ function Suggestion({
 }) {
   const [keep, decline] = useState(false)
   const [step, set] = useState(m.kgStep ? String(m.kgStep) : "")
-  const tip = recommend(
-    data.settings?.blocked?.includes(m.id) ? { ...m, pain: true } : m,
-    data.settings!.profile,
+  const mode = effectiveLoadMode(m)
+  const stLabel = resolveStationLabel(data, m)
+  const tip = data.settings
+    ? recommend(data.settings.blocked?.includes(m.id) ? { ...m, pain: true } : m, data.settings.profile)
+    : { reason: "Составьте программу, чтобы получать рекомендации по прибавке." }
+  const targetApprovalKey = approvalRecordKey({
+    exercise: m.id,
+    stationId: m.stationId,
+    loadMode: mode === "unknown" ? undefined : mode,
+  })
+  const accepted = data.approvals.find(
+    (a) => a.workout === w.id && approvalRecordKey(a) === targetApprovalKey,
   )
-  const accepted = data.approvals.find((a) => a.workout === w.id && a.exercise === m.id)
   const review = w.repeat ? comparison(data, w, m) : undefined
   const kg = w.calibration || w.light ? undefined : tip.kg,
     delta = Number(step.replace(",", ".")),
     next = Number(((kg ?? 0) + delta).toFixed(3))
+  const isLatest =
+    last(data.history, m.id, m.stationId || "general", mode === "unknown" ? undefined : mode)?.id ===
+    w.id
+
   return (
     <div className="suggestion stack">
       <div className="row">
         <Illustration id={m.id} />
-        <b>{exercise(m.id).name}</b>
+        <div className="grow">
+          <b>{exercise(m.id).name}</b>
+          <small>
+            {stLabel ? stLabel : "Общая станция"}
+            {mode !== "unknown" ? " · " + loadModeLabels[mode] : ""}
+          </small>
+        </div>
       </div>
       <small>
         {m.sets
@@ -102,16 +136,15 @@ function Suggestion({
           })}
         </details>
       )}
-      {m.perDumbbell && <small>Вес одной гантели</small>}
       {w.repeat &&
         !m.pain &&
         (review ? (
           <div className="stack">
             <small>
-              До калибровки · {dateLabel(review.before.date)} ·{" "}
+              До повторного замера · {dateLabel(review.before.date)} ·{" "}
               {review.previous.map((s) => s.kg + " кг × " + s.reps).join(" / ")}
             </small>
-            {review.eligible && last(data.history, m.id)?.id === w.id ? (
+            {review.eligible && isLatest ? (
               accepted?.reference === review.before.id ? (
                 <p>Рабочий вес обновлён.</p>
               ) : (
@@ -123,6 +156,8 @@ function Suggestion({
                       workout: w.id,
                       kg: review.kg,
                       reference: review.before.id,
+                      ...(m.stationId ? { stationId: m.stationId } : {}),
+                      ...(mode !== "unknown" ? { loadMode: mode } : {}),
                     })
                   }
                 >
@@ -140,18 +175,21 @@ function Suggestion({
           <small>Недостаточно совместимых рабочих данных для сравнения.</small>
         ))}
       {(!w.calibration || m.pain) && <p>{tip.reason}</p>}
-      {keep && <small>Оставляем прежний вес.</small>}
+      {keep && <small>Оставляем прежний вес ({kg !== undefined ? fmt(kg) + " кг" : "без изменений"}).</small>}
       {!keep &&
         kg !== undefined &&
-        last(data.history, m.id)?.id === w.id &&
+        isLatest &&
         (accepted ? (
           <span className="row">
-            <Check />
-            Принято · {accepted.kg} кг
+            <Check size={16} />
+            Принято · {fmt(accepted.kg)} кг
           </span>
         ) : (
           <>
-            <p>Вы уверенно выполнили все рабочие подходы. Попробовать следующий доступный вес?</p>
+            <p>
+              Вы уверенно выполнили все рабочие подходы
+              {stLabel ? ` на «${stLabel}»` : ""}. Попробовать следующий шаг?
+            </p>
             <label>
               Минимальный шаг оборудования, кг
               <input
@@ -174,11 +212,19 @@ function Suggestion({
                   next <= 1500
                 )
               }
-              onClick={() => approve({ workout: w.id, exercise: m.id, kg: next })}
+              onClick={() =>
+                approve({
+                  workout: w.id,
+                  exercise: m.id,
+                  kg: next,
+                  ...(m.stationId ? { stationId: m.stationId } : {}),
+                  ...(mode !== "unknown" ? { loadMode: mode } : {}),
+                })
+              }
             >
               Подтвердить прибавку {delta > 0 && Number.isFinite(next) ? "· " + fmt(next) + " кг" : ""}
             </button>
-            <button className="link" onClick={() => decline(true)}>
+            <button className="link self-start" onClick={() => decline(true)}>
               Оставить прежний
             </button>
           </>
@@ -186,6 +232,7 @@ function Suggestion({
     </div>
   )
 }
+
 export function Report({
   data,
   w,
@@ -208,19 +255,8 @@ export function Report({
   const [editing, edit] = useState(false)
   const t = total(w),
     best = records(w, data.history),
-    prev = data.history.find(
-      (x) =>
-        x.started < w.started &&
-        x.title === w.title &&
-        x.items
-          .map((m) => m.id)
-          .sort()
-          .join() ===
-          w.items
-            .map((m) => m.id)
-            .sort()
-            .join(),
-    )
+    signature = (x: Workout) => x.items.map((m) => movementKey(m)).sort().join("|"),
+    prev = data.history.find((x) => x.started < w.started && signature(x) === signature(w))
   const diff = prev ? t.volume - total(prev).volume : 0,
     next = plans.find(
       (s) =>
@@ -230,79 +266,78 @@ export function Report({
         !isPaused(data.settings, s.date) &&
         !data.history.some((x) => x.planned === s.date),
     )
+  const action = nextWorkoutAction(w, data, next)
+
   return (
     <div className="stack narrow">
       <button className="link self-start" onClick={back}>
         <ChevronLeft />
         Назад
       </button>
+
       <section className="panel content stack">
         <span className="kicker">
-          <Check />
+          <Check size={14} />
           Сохранено · {dateLabel(w.date)}
         </span>
         <h1>{w.title}</h1>
         <Numbers
           values={[
-            ["Длительность", clock(t.ms)],
+            ["Время", clock(t.ms)],
             ["Объём", fmt(t.volume) + " кг"],
-            ["Упражнения", t.exercises],
             ["Подходы", t.sets],
-            ["Повторения", t.reps],
+            ["Повторы", t.reps],
           ]}
         />
+        {prev ? (
+          <small>
+            Сравнение с совместимым занятием {dateLabel(prev.date)}: {diff > 0 ? "+" : ""}
+            {fmt(diff)} кг объёма.
+          </small>
+        ) : (
+          <small>Первое совместимое занятие с таким составом и станциями — база для сравнения создана.</small>
+        )}
+        {best.map((m, idx) => (
+          <div className="noticeBox" key={m.id + "-" + idx}>
+            <b className="row" style={{ gap: 6 }}>
+              <Trophy size={16} />
+              Новый максимум · {exercise(m.id).name}
+              {m.stationLabel ? " (" + resolveStationLabel(data, m) + ")" : ""} ·{" "}
+              {fmt(
+                Math.max(
+                  0,
+                  ...m.sets.filter(working).map((s) => Number(s.kg.replace(",", "."))),
+                ),
+              )}{" "}
+              кг
+            </b>
+          </div>
+        ))}
+        <div className={action.kind === "pain" ? "alertBox" : "noticeBox"}>
+          <span className="kicker">Один шаг на следующий раз</span>
+          <b>{action.title}</b>
+          <small>{action.detail}</small>
+        </div>
         {w.calibration && (
           <button className="primary" onClick={openPlan}>
             Открыть личный план
           </button>
         )}
-        {prev && (
-          <p>
-            Объём к аналогичной тренировке {dateLabel(prev.date)} · {diff > 0 ? "+" : ""}
-            {fmt(diff)} кг
-          </p>
-        )}
-        {best.map((m) => (
-          <b className="row" key={m.id}>
-            <Trophy />
-            {exercise(m.id).name} · рекорд {peak(w, m.id)} кг
-          </b>
-        ))}
-        {next && (
-          <p>
-            Далее · {dateLabel(next.date)} — {next.title}
-          </p>
-        )}
       </section>
-      {w.repeat && (
-        <p>Расписание и серия сохранены. Новые рабочие веса применяются только после подтверждения.</p>
-      )}
-      {w.calibration && !w.repeat && (
-        <section className="stack panel content">
-          <h2>Как составлен ваш план</h2>
-          <p>
-            {w.items.some((m) => !m.pain && m.sets.some(working))
-              ? "Вес и повторения из рабочих подходов станут стартовыми для тех же упражнений. При боли вес не переносится. Для новых упражнений вес укажите сами."
-              : "Нет рабочих подходов без отметки боли. Стартовые веса не заданы. Их можно указать в личном плане во время занятия без новой калибровки."}
-          </p>
-          <p>
-            Цель, опыт, расписание, тип тренировки и оборудование определяют выбор и порядок упражнений.
-            Исключённые группы пропускаем.
-          </p>
-        </section>
-      )}
+
       <section className="panel content">
         <div className="between wrap">
           <h2>Подходы и нагрузка</h2>
-          <button className="chip" onClick={() => edit(true)}>
+          <button className="outline" onClick={() => edit(true)}>
             Исправить подходы
           </button>
         </div>
-        {w.items.map((m) => (
-          <Suggestion key={m.id} {...{ data, w, m, approve }} />
+        {w.items.map((m, idx) => (
+          <Suggestion key={m.id + "-" + (m.stationId ?? idx)} {...{ data, w, m, approve }} />
         ))}
       </section>
-      {editing && <Correction w={w} close={() => edit(false)} correct={correct} />}
+
+      {editing && <Correction w={w} data={data} close={() => edit(false)} correct={correct} />}
       {!w.calibration && (
         <button className="primary" onClick={back}>
           Готово
@@ -311,38 +346,44 @@ export function Report({
     </div>
   )
 }
+
 function Correction({
   w,
+  data,
   close,
   correct,
 }: {
   w: Workout
+  data: Data
   close: () => void
   correct: (w: Workout) => void
 }) {
   const [source] = useState(w)
   const [copy, set] = useState(w)
   const conflict = JSON.stringify(source) !== JSON.stringify(w)
-  const invalid = copy.items.some((m) =>
+  const invalid = copy.items.some((m, mIdx) =>
     m.sets.some(
-      (s, i) => s.done && !validEntry(m, s) && s !== source.items.find((x) => x.id === m.id)?.sets[i],
+      (s, i) => s.done && !validEntry(m, s) && s !== source.items[mIdx]?.sets[i],
     ),
   )
   return (
     <Modal title="Исправить подходы" close={close}>
       <small>
         Вес и повторы изменят объём и рекорды. Для изменённых упражнений сбросятся подтверждения техники
-        и прибавки.
+        и прибавки на этой станции.
       </small>
-      {copy.items.map((m) => (
-        <div key={m.id}>
-          <b>{exercise(m.id).name}</b>
+      {copy.items.map((m, mIdx) => (
+        <div key={m.id + "-" + (m.stationId ?? mIdx)} className="stack" style={{ gap: 6 }}>
+          <b>
+            {exercise(m.id).name}
+            {m.stationLabel ? " · " + resolveStationLabel(data, m) : ""}
+          </b>
           {m.sets.map(
             (s, i) =>
               s.done && (
                 <div className="correction" key={i}>
-                  <span>
-                    {s.warmup ? "Р · " : ""}
+                  <span style={{ fontSize: 12, color: "var(--color-mid-gray)", paddingBottom: 10 }}>
+                    {s.warmup ? "Р·" : ""}
                     {m.sets.slice(0, i + 1).filter((row) => !!row.warmup === !!s.warmup).length}
                   </span>
                   {(["kg", "reps"] as const).map((k) => (
@@ -355,13 +396,13 @@ function Correction({
                         onChange={(e) =>
                           set({
                             ...copy,
-                            items: copy.items.map((x) =>
-                              x !== m
+                            items: copy.items.map((x, xi) =>
+                              xi !== mIdx
                                 ? x
                                 : {
                                     ...x,
-                                    sets: x.sets.map((a) =>
-                                      a === s ? { ...s, [k]: e.target.value } : a,
+                                    sets: x.sets.map((a, ai) =>
+                                      ai === i ? { ...s, [k]: e.target.value } : a,
                                     ),
                                   },
                             ),
@@ -386,10 +427,11 @@ function Correction({
         disabled={invalid || conflict}
         onClick={() => {
           let result = w
-          for (const m of copy.items)
+          copy.items.forEach((m, mIdx) =>
             m.sets.forEach((s, i) => {
-              if (s.done) result = correctSet(result, m.id, i, s.kg, s.reps)
-            })
+              if (s.done) result = correctSet(result, mIdx, i, s.kg, s.reps)
+            }),
+          )
           if (result !== w) correct(result)
           close()
         }}
@@ -399,18 +441,19 @@ function Correction({
     </Modal>
   )
 }
+
 function Chart({ points, unit }: { points: { date: string; v: number }[]; unit: string }) {
   const [selected, set] = useState<number>()
-  if (!points.length) return <p>Пока нет записей. График появится после первого сохранения.</p>
+  if (!points.length) return <small>Нет записей за выбранный период.</small>
   const min = Math.min(...points.map((p) => p.v)),
     max = Math.max(...points.map((p) => p.v)),
     pos = points[selected ?? -1] ?? points.at(-1)!
   const coords = points.map(({ v }, i) => [
-    points.length === 1 ? 160 : 10 + (300 * i) / (points.length - 1),
-    max === min ? 55 : 98 - (86 * (v - min)) / (max - min),
+    points.length === 1 ? 160 : 12 + (296 * i) / (points.length - 1),
+    max === min ? 55 : 96 - (82 * (v - min)) / (max - min),
   ])
   return (
-    <div className="chart">
+    <div className="chart stack" style={{ gap: 6 }}>
       <div className="between">
         <b>
           {fmt(pos.v)} {unit}
@@ -418,12 +461,12 @@ function Chart({ points, unit }: { points: { date: string; v: number }[]; unit: 
         <small>{dateLabel(pos.date)}</small>
       </div>
       <svg viewBox="0 0 320 112" role="group" aria-label="Динамика показателя">
-        {[12, 55, 98].map((y) => (
-          <path key={y} d={"M10 " + y + "h300"} stroke="#444" strokeDasharray="3 4" />
+        {[14, 55, 96].map((y) => (
+          <path key={y} d={"M12 " + y + "h296"} stroke="#e5e5e5" strokeDasharray="3 4" />
         ))}
         <polyline
           points={coords.map((pair) => pair.join(",")).join(" ")}
-          stroke="#cdbca6"
+          stroke="#0a0a0a"
           strokeWidth="2"
           fill="none"
         />
@@ -441,8 +484,15 @@ function Chart({ points, unit }: { points: { date: string; v: number }[]; unit: 
             }}
             onClick={() => set(i)}
           >
-            <circle cx={cx} cy={cy} r={points[i] === pos ? 5 : 3} fill="#efdfca" />
-            <circle cx={cx} cy={cy} r={11} fill="transparent">
+            <circle
+              cx={cx}
+              cy={cy}
+              r={points[i] === pos ? 5 : 3.5}
+              fill={points[i] === pos ? "#0a0a0a" : "#ffffff"}
+              stroke="#0a0a0a"
+              strokeWidth="2"
+            />
+            <circle cx={cx} cy={cy} r={12} fill="transparent">
               <title>
                 {dateLabel(points[i].date)} · {points[i].v} {unit}
               </title>
@@ -457,6 +507,7 @@ function Chart({ points, unit }: { points: { date: string; v: number }[]; unit: 
     </div>
   )
 }
+
 const fields = {
   weight: "Вес",
   chest: "Грудь",
@@ -468,16 +519,87 @@ const fields = {
 type Field = keyof typeof fields
 const keys = Object.keys(fields) as Field[]
 const unit = (k: Field) => (k === "weight" ? "кг" : k === "bodyFat" ? "%" : "см")
+
 export function Progress({
   data,
   today,
+  configured,
+  go,
+  start,
   report,
   measure,
-}: Pick<HomeProps, "data" | "today" | "report"> & { measure: (m: Measurement) => void }) {
+}: Pick<HomeProps, "data" | "today" | "configured" | "go" | "start" | "report"> & {
+  measure: (m: Measurement) => void
+}) {
   const { history, measurements } = data
-  const [period, range] = useState(0)
+  const [period, range] = useState(30)
+  const [prPeriod, setPrPeriod] = useState(0)
   const [search, find] = useState("")
-  const recent = history.filter((w) => w.date <= today && (!period || w.date >= add(today, 1 - period)))
+  const [drillKey, setDrillKey] = useState("")
+  const [month, setMonth] = useState(today.slice(0, 7) + "-01"),
+    [field, pick] = useState<Field>("weight"),
+    [show, open] = useState(""),
+    [mode, choose] = useState("")
+  const [issue, setIssue] = useState("")
+
+  const editDay = (date: string) => {
+    setIssue("")
+    open(date)
+  }
+
+  // Empty state: one focused action instead of a wall of zeros
+  if (history.length === 0) {
+    return (
+      <div className="stack">
+        <h1>Прогресс</h1>
+        <section className="panel content empty" style={{ paddingBlock: 40 }}>
+          <CalendarDays size={28} />
+          <h2>История пока пуста</h2>
+          <p>
+            Завершите первую тренировку — здесь появятся динамика объёма, календарь, личные рекорды
+            и детализация по станциям.
+          </p>
+          <div className="row wrap" style={{ justifyContent: "center" }}>
+            <button
+              className="primary"
+              onClick={() => (configured ? go("home") : go("setup"))}
+            >
+              {configured ? "К сегодняшней тренировке" : "Составить план"}
+            </button>
+            <button className="secondary" onClick={() => editDay(today)}>
+              <Plus size={16} />
+              Записать замеры
+            </button>
+            {!configured && (
+              <button className="link" onClick={() => start()}>
+                Свободная тренировка
+              </button>
+            )}
+          </div>
+        </section>
+
+        {show && (
+          <MeasureModal
+            show={show}
+            today={today}
+            measurements={measurements}
+            issue={issue}
+            setIssue={setIssue}
+            close={() => open("")}
+            save={(row) => {
+              measure(row)
+              open("")
+            }}
+          />
+        )}
+      </div>
+    )
+  }
+
+  const fromDate = period ? add(today, 1 - period) : history.at(-1)!.date
+  const intervalLabel = dateLabel(fromDate) + " — " + dateLabel(today)
+
+  const recent = history.filter((w) => w.date <= today && (!period || w.date >= fromDate))
   const aggregate = totals(recent)
   const matches = recent.filter((w) =>
     [w.title, dateLabel(w.date), ...w.items.map((m) => exercise(m.id).name)]
@@ -486,33 +608,89 @@ export function Progress({
       .replaceAll("ё", "е")
       .includes(search.trim().toLowerCase().replaceAll("ё", "е")),
   )
-  const [month, setMonth] = useState(today.slice(0, 7) + "-01"),
-    [field, pick] = useState<Field>("weight"),
-    [show, open] = useState(""),
-    [mode, choose] = useState("")
+
+  // Unique (exercise, station, loadMode) options for chart & drill-down
+  const seriesOptions = Array.from(
+    history.reduce((map, w) => {
+      for (const m of w.items) {
+        if (!m.sets.some(working)) continue
+        const k = movementKey(m)
+        if (!map.has(k)) {
+          const stLabel = resolveStationLabel(data, m)
+          const lm = effectiveLoadMode(m)
+          map.set(k, {
+            key: k,
+            id: m.id,
+            stationId: m.stationId || "general",
+            loadMode: lm,
+            label:
+              exercise(m.id).name +
+              (stLabel ? " · " + stLabel : "") +
+              (lm === "total" || lm === "machine_stack" ? "" : " · " + (lm === "unknown" ? "старый формат" : loadModeLabels[lm])),
+          })
+        }
+      }
+      return map
+    }, new Map<string, { key: string; id: string; stationId: string; loadMode: ReturnType<typeof effectiveLoadMode>; label: string }>()),
+  ).map(([, v]) => v)
+
+  const selectedSeries = seriesOptions.find((s) => s.key === mode)
+  const points = recent
+    .filter(
+      (w) =>
+        !selectedSeries ||
+        w.items.some((m) => movementKey(m) === selectedSeries.key && m.sets.some(working)),
+    )
+    .map((w) => ({
+      date: w.date,
+      v: selectedSeries
+        ? peak(w, selectedSeries.id, selectedSeries.stationId, selectedSeries.loadMode)
+        : total(w).volume,
+    }))
+    .reverse()
+
   const d = local(month),
     shift = (n: number) => iso(new Date(d.getFullYear(), d.getMonth() + n, 1)),
     days = local(add(shift(1), -1)).getDate()
-  const [issue, setIssue] = useState("")
-  const editDay = (date: string) => {
-    setIssue("")
-    open(date)
-  }
   const week = history.filter((w) => w.date >= monday(today) && w.date <= today),
     monthly = history.filter((w) => w.date >= month && w.date < shift(1))
-  const ids = [...new Set(history.flatMap((w) => w.items.map((m) => m.id)))],
-    pr = [...new Set(achievements(history).map((x) => x.m.id))]
-  const points = recent
-    .filter(
-      (w) => !mode || w.items.some((m) => m.id === mode && m.sets.some((s) => s.done && !s.warmup)),
-    )
-    .map((w) => ({ date: w.date, v: mode ? peak(w, mode) : total(w).volume }))
-    .reverse()
+
+  // Separate personal records with its own period
+  const prFrom = prPeriod ? add(today, 1 - prPeriod) : ""
+  const prHistory = prPeriod ? history.filter((w) => w.date <= today && w.date >= prFrom) : history
+  const prMap = new Map<string, { kg: number; label: string; w: Workout }>()
+  for (const w of prHistory) {
+    for (const m of w.items) {
+      const lm = effectiveLoadMode(m)
+      if (lm === "unknown") continue
+      const kg = Math.max(0, ...m.sets.filter(working).map((s) => Number(s.kg.replace(",", "."))))
+      if (kg <= 0) continue
+      const k = movementKey(m)
+      const prevBest = prMap.get(k)
+      if (!prevBest || kg > prevBest.kg) {
+        const stLabel = resolveStationLabel(data, m)
+        prMap.set(k, {
+          kg,
+          label: exercise(m.id).name + (stLabel ? " · " + stLabel : ""),
+          w,
+        })
+      }
+    }
+  }
+  const prRows = Array.from(prMap.entries())
+
+  const drillWorkouts = drillKey
+    ? history.filter((w) => w.items.some((m) => movementKey(m) === drillKey && m.sets.some(working)))
+    : []
+
   return (
     <div className="stack">
       <div className="between wrap">
-        <h1>Прогресс</h1>
-        <div className="switcher periods">
+        <div>
+          <h1>Прогресс</h1>
+          <small>{intervalLabel}</small>
+        </div>
+        <div className="switcher periods" style={{ minWidth: 260 }}>
           {[7, 30, 0].map((n) => (
             <button key={n} aria-pressed={n === period} onClick={() => range(n)}>
               {n ? n + " дней" : "Всё время"}
@@ -520,17 +698,37 @@ export function Progress({
           ))}
         </div>
       </div>
-      <div className="summaryStats panel">
-        <Numbers
-          values={[
-            ["Тренировки", recent.length],
-            ["Объём", fmt(aggregate.volume) + " кг"],
-            ["Подходы", aggregate.sets],
-            ["Повторения", fmt(aggregate.reps)],
-          ]}
-        />
-      </div>
+
+      <Numbers
+        values={[
+          ["Тренировки", recent.length],
+          ["Объём", fmt(aggregate.volume) + " кг"],
+          ["Подходы", aggregate.sets],
+          ["Повторы", fmt(aggregate.reps)],
+        ]}
+      />
+
       <div className="twocol">
+        <section className="panel content stack">
+          <div className="between">
+            <h2>Динамика нагрузки</h2>
+            {selectedSeries && (
+              <button className="link" onClick={() => setDrillKey(selectedSeries.key)}>
+                История станции
+              </button>
+            )}
+          </div>
+          <select aria-label="Показатель" value={mode} onChange={(e) => choose(e.target.value)}>
+            <option value="">Объём тренировки</option>
+            {seriesOptions.map((s) => (
+              <option key={s.key} value={s.key}>
+                {s.label} · макс. вес
+              </option>
+            ))}
+          </select>
+          <Chart points={points} key={mode + period} unit="кг" />
+        </section>
+
         <section className="panel content stack">
           <div className="between">
             <button
@@ -579,22 +777,10 @@ export function Progress({
             ]}
           />
         </section>
+
         <section className="panel content stack">
-          <h2>Динамика нагрузки</h2>
-          <select aria-label="Показатель" value={mode} onChange={(e) => choose(e.target.value)}>
-            <option value="">Объём тренировки</option>
-            {ids.map((id) => (
-              <option key={id} value={id}>
-                {exercise(id).name} · макс. вес
-              </option>
-            ))}
-          </select>
-          <Chart points={points} key={mode + period} unit="кг" />
-        </section>
-        <section className="panel content">
           <h2>История</h2>
           <input
-            className="historyQuery"
             aria-label="Поиск по истории"
             type="search"
             placeholder="Упражнение, дата или тренировка"
@@ -604,7 +790,7 @@ export function Progress({
           {matches.length ? (
             matches.map((w) => (
               <button key={w.id} className="item" onClick={() => report(w)}>
-                <CalendarDays />
+                <CalendarDays size={18} />
                 <span className="grow">
                   <b>{w.title}</b>
                   <small>
@@ -612,42 +798,57 @@ export function Progress({
                     {fmt(total(w).volume)} кг
                   </small>
                 </span>
-                <ChevronRight />
+                <ChevronRight size={17} />
               </button>
             ))
           ) : (
-            <p className="mt-4">
-              {history.length
-                ? "Нет записей за этот период с такими условиями."
-                : "Завершите первую тренировку, чтобы увидеть результаты."}
-            </p>
-          )}
-          <h2 className="mt-6">Личные рекорды</h2>
-          <small>За всё время</small>
-          {pr.length ? (
-            pr.map((id) => (
-              <div className="item" key={id}>
-                <Trophy />
-                {exercise(id).name} · {Math.max(...history.map((w) => peak(w, id)))} кг
-              </div>
-            ))
-          ) : (
-            <p className="mt-4">
-              Здесь появятся новые максимумы веса после улучшения предыдущего результата.
-            </p>
+            <small>Нет записей за выбранный интервал с такими условиями.</small>
           )}
         </section>
+
+        <section className="panel content stack">
+          <div className="between wrap">
+            <h2>Личные рекорды</h2>
+            <div className="switcher" style={{ minWidth: 200 }}>
+              {[30, 90, 0].map((n) => (
+                <button
+                  key={n}
+                  aria-pressed={prPeriod === n}
+                  style={{ fontSize: 12, padding: "4px 6px", minHeight: 30 }}
+                  onClick={() => setPrPeriod(n)}
+                >
+                  {n ? n + " д." : "Всё"}
+                </button>
+              ))}
+            </div>
+          </div>
+          {prRows.length ? (
+            prRows.map(([k, info]) => (
+              <button key={k} className="item" onClick={() => setDrillKey(k)}>
+                <Trophy size={18} />
+                <span className="grow">
+                  <b>{info.label}</b>
+                  <small>{dateLabel(info.w.date)}</small>
+                </span>
+                <strong className="tabular">{fmt(info.kg)} кг</strong>
+              </button>
+            ))
+          ) : (
+            <small>За этот период нет рабочих записей с внешним весом.</small>
+          )}
+        </section>
+
         <section className="panel content stack">
           <div className="between">
             <h2>Замеры</h2>
             <button className="chip" onClick={() => editDay(today)}>
-              <Plus />
+              <Plus size={14} />
               Записать
             </button>
           </div>
           <small>
-            {data.settings?.profile.height ? "Рост " + data.settings.profile.height + " см · " : ""}Вес,
-            обхваты и состав тела
+            {data.settings?.profile.height ? "Рост " + data.settings.profile.height + " см · " : ""}
+            Вес, обхваты и состав тела
           </small>
           <select aria-label="Тип замера" value={field} onChange={(e) => pick(e.target.value as Field)}>
             {keys.map((k) => (
@@ -685,80 +886,147 @@ export function Progress({
                         .join(" · ")}
                     </small>
                   </span>
-                  <ChevronRight />
+                  <ChevronRight size={16} />
                 </button>
               ))}
             </details>
           )}
-          <small className="row">
-            <LockKeyhole />
+          <small className="row" style={{ gap: 6 }}>
+            <LockKeyhole size={14} />
             Видны только вам
           </small>
         </section>
       </div>
-      {show && (
+
+      {drillKey && (
         <Modal
-          title={show === today ? "Замеры за сегодня" : "Замеры · " + dateLabel(show)}
-          close={() => open("")}
+          title={seriesOptions.find((s) => s.key === drillKey)?.label ?? "История движения"}
+          close={() => setDrillKey("")}
         >
-          <form
-            className="stack"
-            onSubmit={(e) => {
-              e.preventDefault()
-              const form = new FormData(e.currentTarget)
-              const row: Measurement = { date: show }
-              for (const k of keys) {
-                const raw = String(form.get(k) ?? "").trim()
-                if (!raw) continue
-                const n = parseMeasurement(k, raw)
-                if (n === undefined) {
-                  setIssue(
-                    fields[k] +
-                      " — " +
-                      (k === "bodyFat"
-                        ? "больше 0 и меньше 100 %"
-                        : k === "weight"
-                          ? "20–400 кг"
-                          : "1–500 см") +
-                      ". До двух знаков после запятой.",
-                  )
-                  e.currentTarget.querySelector<HTMLInputElement>('[name="' + k + '"]')?.focus()
-                  return
-                }
-                row[k] = n
-              }
-              if (!keys.some((k) => row[k] !== undefined))
-                return setIssue("Введите хотя бы один замер.")
-              measure(row)
-              if (row.bodyFat !== undefined) pick("bodyFat")
-              open("")
-            }}
-          >
-            <div className="measureGrid">
-              {keys.map((k) => (
-                <label key={k}>
-                  {fields[k]}, {unit(k)}
-                  <input
-                    name={k}
-                    inputMode="decimal"
-                    maxLength={8}
-                    placeholder="—"
-                    defaultValue={measurements
-                      .find((m) => m.date === show)
-                      ?.[k]?.toString()
-                      .replace(".", ",")}
-                  />
-                </label>
-              ))}
-            </div>
-            <small>
-              Процент жира указывайте только при наличии замера. Пустые поля сохранят прежние значения.
-            </small>
-            {issue && <p role="alert">{issue}</p>}
-            <button className="primary">Сохранить замеры</button>
-          </form>
+          <small>Записи только для этой станции и способа учёта веса.</small>
+          {drillWorkouts.map((w) => {
+            const matched = w.items.filter((m) => movementKey(m) === drillKey && m.sets.some(working))
+            return (
+              <div key={w.id} className="noticeBox">
+                <div className="between">
+                  <b>
+                    {dateLabel(w.date)} · {w.title}
+                  </b>
+                  <button
+                    className="link"
+                    onClick={() => {
+                      setDrillKey("")
+                      report(w)
+                    }}
+                  >
+                    Исправить
+                  </button>
+                </div>
+                {matched.map((m, i) => (
+                  <small key={i}>
+                    {m.sets
+                      .filter(working)
+                      .map((s) => s.kg + " кг × " + s.reps)
+                      .join(" / ")}
+                  </small>
+                ))}
+              </div>
+            )
+          })}
         </Modal>
       )}
+
+      {show && (
+        <MeasureModal
+          show={show}
+          today={today}
+          measurements={measurements}
+          issue={issue}
+          setIssue={setIssue}
+          close={() => open("")}
+          save={(row) => {
+            measure(row)
+            if (row.bodyFat !== undefined) pick("bodyFat")
+            open("")
+          }}
+        />
+      )}
     </div>
+  )
+}
+
+function MeasureModal({
+  show,
+  today,
+  measurements,
+  issue,
+  setIssue,
+  close,
+  save,
+}: {
+  show: string
+  today: string
+  measurements: Measurement[]
+  issue: string
+  setIssue: (s: string) => void
+  close: () => void
+  save: (row: Measurement) => void
+}) {
+  return (
+    <Modal title={show === today ? "Замеры за сегодня" : "Замеры · " + dateLabel(show)} close={close}>
+      <form
+        className="stack"
+        onSubmit={(e) => {
+          e.preventDefault()
+          const form = new FormData(e.currentTarget)
+          const row: Measurement = { date: show }
+          for (const k of keys) {
+            const raw = String(form.get(k) ?? "").trim()
+            if (!raw) continue
+            const n = parseMeasurement(k, raw)
+            if (n === undefined) {
+              setIssue(
+                fields[k] +
+                  " — " +
+                  (k === "bodyFat"
+                    ? "больше 0 и меньше 100 %"
+                    : k === "weight"
+                      ? "20–400 кг"
+                      : "1–500 см") +
+                  ". До двух знаков после запятой.",
+              )
+              e.currentTarget.querySelector<HTMLInputElement>('[name="' + k + '"]')?.focus()
+              return
+            }
+            row[k] = n
+          }
+          if (!keys.some((k) => row[k] !== undefined)) return setIssue("Введите хотя бы один замер.")
+          save(row)
+        }}
+      >
+        <div className="measureGrid">
+          {keys.map((k) => (
+            <label key={k}>
+              {fields[k]}, {unit(k)}
+              <input
+                name={k}
+                inputMode="decimal"
+                maxLength={8}
+                placeholder="—"
+                defaultValue={measurements
+                  .find((m) => m.date === show)
+                  ?.[k]?.toString()
+                  .replace(".", ",")}
+              />
+            </label>
+          ))}
+        </div>
+        <small>
+          Процент жира указывайте только при наличии замера. Пустые поля сохранят прежние значения.
+        </small>
+        {issue && <p role="alert">{issue}</p>}
+        <button className="primary">Сохранить замеры</button>
+      </form>
+    </Modal>
   )
 }
