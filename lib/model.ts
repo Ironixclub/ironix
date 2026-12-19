@@ -42,6 +42,18 @@ export const profileSchema = z.object({
   start: z.iso.date(),
 })
 export type Profile = z.infer<typeof profileSchema>
+export type LoadMode = "total" | "per_dumbbell" | "per_side" | "bodyweight_extra" | "machine_stack"
+export type Station = {
+  id: string
+  exercise: string
+  label: string
+  loadMode?: LoadMode
+  kgStep?: number
+}
+export type PlanOverride = {
+  ids: string[]
+  stations?: Record<string, string>
+}
 export type Target = {
   recovery?: boolean
   sets: number
@@ -82,6 +94,9 @@ export type Movement = {
   revised?: boolean
   kgStep?: number
   perDumbbell?: boolean
+  stationId?: string
+  stationLabel?: string
+  loadMode?: LoadMode
   id: string
   sets: RepSet[]
   target: Target
@@ -101,6 +116,9 @@ export type Workout = {
   planned?: string
   started: number
   end?: number
+  pausedAt?: number
+  pausedMs?: number
+  restPausedMs?: number
   restEnd: number
   current?: number
   items: Movement[]
@@ -142,18 +160,32 @@ export type Settings = {
   restDays?: string[]
   remindAfter?: string
   needsCalibration?: boolean
+  calibrationMode?: "gradual" | "dedicated"
+  stations?: Station[]
+  defaultStations?: Record<string, string>
+  planOverrides?: Record<string, PlanOverride>
   profile: Profile
   blocked?: string[]
   archive: string[]
   pauses: { from: string; to?: string }[]
 }
-export type Approval = { reference?: string; workout: string; exercise: string; kg: number }
+export type Approval = {
+  reference?: string
+  workout: string
+  exercise: string
+  kg: number
+  stationId?: string
+  loadMode?: LoadMode
+}
 export type Data = {
   meals?: MealRecord[]
   settings?: Settings
   history: Workout[]
   measurements: Measurement[]
   approvals: Approval[]
+}
+export function hasConfiguredPlan(data: Data): boolean {
+  return !!data.settings && profileSchema.safeParse(data.settings.profile).success
 }
 export const empty = (): Data => ({ history: [], measurements: [], approvals: [] })
 export const pad = (n: number) => String(n).padStart(2, "0")

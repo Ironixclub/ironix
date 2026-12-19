@@ -4,9 +4,10 @@ import { target } from "../lib/program"
 import { validRecord } from "../lib/validation"
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { decodeSnapshot, read, save } from "../lib/storage"
+import { decodeSnapshot, read, save, hasGuestChoice, setGuestChoice, clearDeviceCache, entries } from "../lib/storage"
+import { approvalRecordKey } from "../lib/training"
 
-test("unreadable guest state is backed up before a fresh start", () => {
+test("unreadable guest state is backed up before a fresh start without fabricating starter profile", () => {
   const key = "ironix-v1:guest"
   const raw = '{"data":'
   const values = new Map([[key, raw]])
@@ -16,22 +17,50 @@ test("unreadable guest state is backed up before a fresh start", () => {
     value: {
       getItem: (k: string) => values.get(k) ?? null,
       setItem: (k: string, v: string) => values.set(k, v),
+      removeItem: (k: string) => values.delete(k),
     },
   })
   try {
+    const clean = read("fresh-user", "2026-12-16")
+    assert.equal(clean.data.settings, undefined)
+    assert.equal(hasGuestChoice(), true)
+    setGuestChoice(true)
+    assert.equal(hasGuestChoice(), true)
     const fresh = read("guest", "2026-12-16")
     assert.ok(fresh.recoveryKey)
-    assert.ok(fresh.data.settings)
+    assert.equal(fresh.data.settings, undefined)
     assert.equal(values.get(key), raw)
     save("guest", fresh)
     save("guest", fresh)
     assert.equal(values.get(fresh.recoveryKey), raw)
     assert.equal(read("guest", "2026-12-17").recoveryKey, undefined)
     assert.equal(decodeSnapshot("{}", "guest"), null)
+    clearDeviceCache("guest")
+    assert.equal(hasGuestChoice(), false)
+    assert.equal(read("guest", "2026-12-17").data.settings, undefined)
   } finally {
     if (original) Object.defineProperty(globalThis, "localStorage", original)
     else Reflect.deleteProperty(globalThis, "localStorage")
   }
+})
+
+test("station-scoped approval keys stay compatible with database constraint", () => {
+  const legacy = { workout: "w1", exercise: "bench", kg: 50 }
+  assert.equal(approvalRecordKey(legacy), "approval:bench")
+  assert.ok(validRecord("approval:bench", legacy))
+
+  const scoped = { workout: "w2", exercise: "bench", kg: 52.5, stationId: "st-4", loadMode: "machine_stack" as const }
+  const scopedKey = approvalRecordKey(scoped)
+  assert.equal(scopedKey, "approval:bench--st-4--machine-stack")
+  assert.match(scopedKey, /^approval:[0-9a-zA-Z-]+$/)
+  assert.ok(validRecord(scopedKey, scoped))
+  assert.equal(validRecord("approval:bench", scoped), false)
+
+  const data = { ...empty(), approvals: [legacy, scoped] }
+  const map = entries(data)
+  assert.equal(Object.keys(map).length, 2)
+  assert.deepEqual(map["approval:bench"], legacy)
+  assert.deepEqual(map[scopedKey], scoped)
 })
 
 test("guest alpha drafts allow partial entry and reject malformed completed sets", () => {

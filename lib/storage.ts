@@ -1,12 +1,16 @@
 import type { MealRecord } from "./nutrition"
 import { snapshotSchema, validRecord } from "./validation"
+import { approvalRecordKey } from "./training"
 import { createClient } from "@supabase/supabase-js"
-import { empty, starter, type Data, type Workout } from "./model"
+import { empty, hasConfiguredPlan, type Data, type Workout } from "./model"
+
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL,
   key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
 export const cloud =
   url && key && URL.canParse(url) && /^https?:\/\//i.test(url) ? createClient(url, key) : null
+
 type EntryMap = Record<string, object>
+
 export interface Store {
   data: Data
   draft?: Workout
@@ -14,6 +18,17 @@ export interface Store {
   synced?: boolean
   recoveryKey?: string
 }
+
+export class SyncError extends Error {
+  constructor(
+    public kind: "auth" | "network" | "server" | "invalid",
+    message: string,
+  ) {
+    super(message)
+    this.name = "SyncError"
+  }
+}
+
 export function entries(data: Data): EntryMap {
   const map: EntryMap = {}
   if (data.settings) map.settings = data.settings
@@ -23,9 +38,10 @@ export function entries(data: Data): EntryMap {
     const k = "measurement:" + m.date
     map[k] = map[k] ? { ...m, ...map[k] } : m
   }
-  for (const a of data.approvals) map["approval:" + a.exercise] = a
+  for (const a of data.approvals) map[approvalRecordKey(a)] = a
   return map
 }
+
 export function parseEntries(map: EntryMap): Data {
   const data = empty()
   for (const [k, v] of Object.entries(map)) {
@@ -39,34 +55,76 @@ export function parseEntries(map: EntryMap): Data {
   data.measurements.sort((a, b) => b.date.localeCompare(a.date))
   return data
 }
+
 const storageKey = (id: string) => "ironix-v1:" + id
-export function decodeSnapshot(raw: string, id: string): Store | null {
+const GUEST_CHOICE_KEY = "ironix-v1:guest-choice"
+
+export function decodeSnapshot(raw: string, _id?: string): Store | null {
+  void _id
   try {
     const s: Store = JSON.parse(raw)
-    if (!snapshotSchema.safeParse(s).success || (id === "guest" && !s.data.settings)) return null
+    if (!snapshotSchema.safeParse(s).success) return null
     delete s.recoveryKey
     return s
   } catch {
     return null
   }
 }
-export function read(id: string, today: string): Store {
+
+export function hasGuestChoice(): boolean {
+  try {
+    if (localStorage.getItem(GUEST_CHOICE_KEY) === "1") return true
+    const raw = localStorage.getItem(storageKey("guest"))
+    if (!raw) return false
+    const snapshot = decodeSnapshot(raw)
+    if (!snapshot) return true
+    return (
+      hasConfiguredPlan(snapshot.data) ||
+      snapshot.data.history.length > 0 ||
+      snapshot.data.measurements.length > 0 ||
+      (snapshot.data.meals?.length ?? 0) > 0 ||
+      !!snapshot.draft
+    )
+  } catch {
+    return false
+  }
+}
+
+export function setGuestChoice(on: boolean) {
+  try {
+    if (on) localStorage.setItem(GUEST_CHOICE_KEY, "1")
+    else localStorage.removeItem(GUEST_CHOICE_KEY)
+  } catch {
+    /* ignore inaccessible storage */
+  }
+}
+
+export function clearDeviceCache(id: string) {
+  try {
+    localStorage.removeItem(storageKey(id))
+    if (id === "guest") localStorage.removeItem(GUEST_CHOICE_KEY)
+  } catch {
+    /* ignore inaccessible storage */
+  }
+}
+
+export function read(id: string, _today?: string): Store {
+  void _today
   let raw: string | null = null
   try {
     raw = localStorage.getItem(storageKey(id))
   } catch {
     /* commit reports inaccessible storage */
   }
-  const snapshot = raw === null ? null : decodeSnapshot(raw, id)
+  const snapshot = raw === null ? null : decodeSnapshot(raw)
   if (snapshot) return snapshot
-  const data = empty()
-  if (id === "guest") data.settings = { profile: starter(today), pauses: [], archive: [] }
   return {
-    data,
+    data: empty(),
     pending: [],
     recoveryKey: raw === null ? undefined : storageKey(id) + ":backup:" + Date.now(),
   }
 }
+
 export function save(id: string, s: Store) {
   const { recoveryKey, ...snapshot } = s
   const key = storageKey(id)
@@ -76,6 +134,7 @@ export function save(id: string, s: Store) {
   }
   localStorage.setItem(key, JSON.stringify(snapshot))
 }
+
 export function update(prev: Store, next: Store, id: string): Store {
   if (id === "guest" || prev.data === next.data) return next
   const before = entries(prev.data),
@@ -83,35 +142,55 @@ export function update(prev: Store, next: Store, id: string): Store {
   const changed = Object.keys(after).filter((k) => before[k] !== after[k])
   return { ...next, pending: [...new Set([...prev.pending, ...changed])] }
 }
+
+async function postSync(id: string, token: string, body: string): Promise<Response> {
+  try {
+    return await fetch("/api/sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+      body,
+    })
+  } catch {
+    throw new SyncError("network", "Нет связи с сервером")
+  }
+}
+
 export async function sync(id: string, s: Store, get: () => Store) {
   if (!cloud || id === "guest") return s
   const map = entries(s.data)
   const {
     data: { session },
   } = await cloud.auth.getSession()
-  if (!session || session.user.id !== id) throw Error("Session unavailable")
-  const res = await fetch("/api/sync", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token },
-    body: JSON.stringify({
-      owner: id,
-      includeMeals: true,
-      rows: s.pending.map((key) => ({ key, payload: map[key] })),
-    }),
+  if (!session || session.user.id !== id) throw new SyncError("auth", "Сеанс недоступен")
+  const body = JSON.stringify({
+    owner: id,
+    includeMeals: true,
+    rows: s.pending.map((k) => ({ key: k, payload: map[k] })),
   })
-  if (!res.ok) throw Error("Sync unavailable")
-  const remote: EntryMap = await res.json()
+  let res = await postSync(id, session.access_token, body)
+  if (res.status === 401) {
+    const refreshed = await cloud.auth.refreshSession()
+    if (!refreshed.data.session || refreshed.data.session.user.id !== id) {
+      throw new SyncError("auth", "Нужно снова войти в аккаунт")
+    }
+    res = await postSync(id, refreshed.data.session.access_token, body)
+  }
+  if (res.status === 401 || res.status === 403) throw new SyncError("auth", "Доступ к аккаунту отклонён")
+  if (!res.ok) throw new SyncError("server", "Сервер синхронизации временно недоступен")
+  const remote: EntryMap = await res.json().catch(() => {
+    throw new SyncError("invalid", "Некорректный ответ сервера")
+  })
   if (
     !remote ||
     typeof remote !== "object" ||
     Array.isArray(remote) ||
-    Object.entries(remote).some(([key, value]) => !validRecord(key, value))
+    Object.entries(remote).some(([k, value]) => !validRecord(k, value))
   )
-    throw Error("Invalid remote snapshot")
+    throw new SyncError("invalid", "Некорректный снимок данных")
   const current = get(),
     latest = entries(current.data)
   const pending = current.pending.filter((k) => !s.pending.includes(k) || latest[k] !== map[k])
-  for (const key of pending)
-    remote[key] = key.startsWith("measurement:") ? { ...remote[key], ...latest[key] } : latest[key]
+  for (const k of pending)
+    remote[k] = k.startsWith("measurement:") ? { ...remote[k], ...latest[k] } : latest[k]
   return { ...current, data: parseEntries(remote), pending, synced: true }
 }

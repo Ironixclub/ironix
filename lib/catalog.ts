@@ -1,3 +1,5 @@
+import type { ExerciseMedia } from "./media"
+
 export const muscles = {
   chest: "Грудь",
   back: "Спина",
@@ -67,6 +69,7 @@ export interface Exercise {
   technique: string
   errors: string
   video?: string
+  media?: ExerciseMedia
 }
 const ex = (
   id: string,

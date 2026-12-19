@@ -703,3 +703,165 @@ test("a break never increases a single prescribed set or strength repetitions", 
   assert.equal(m.sets.length, 1)
   assert.ok(m.plan![0].reps <= t.low && m.target.rir >= 3)
 })
+
+import {
+  elapsedWorkoutMs,
+  pauseWorkout,
+  resumeWorkout,
+  switchMovementStation,
+  undoCompletedSet,
+  nextWorkoutAction,
+} from "../lib/training"
+import { diagnoseConstraints, secondaryExcluded } from "../lib/program"
+import { hasConfiguredPlan } from "../lib/model"
+import { resolveExerciseMedia, exerciseMediaSchema } from "../lib/media"
+
+test("hasConfiguredPlan rejects unconfigured starter profile and accepts valid profile", () => {
+  assert.equal(hasConfiguredPlan(empty()), false)
+  assert.equal(hasConfiguredPlan({ ...empty(), settings: { profile: starter(today), pauses: [], archive: [] } }), false)
+  const validProfile = { ...starter(today), name: "Иван", age: 28, height: 180, weight: 78 }
+  assert.equal(hasConfiguredPlan({ ...empty(), settings: { profile: validProfile, pauses: [], archive: [] } }), true)
+})
+
+test("station and load mode isolate baselines, PRs, approvals and mid-session swaps", () => {
+  const data = fixture()
+  data.settings!.stations = [
+    { id: "st-a", exercise: "machine", label: "Тренажёр №1", loadMode: "machine_stack", kgStep: 2.5 },
+    { id: "st-b", exercise: "machine", label: "Тренажёр №2", loadMode: "machine_stack", kgStep: 5 },
+  ]
+  const wA = createWorkout(data, add(today, -2))
+  const mA = movement(data, "machine", target(athlete), false, { stationId: "st-a" })
+  mA.stable = true
+  mA.sets.forEach((s) => Object.assign(s, { done: true, kg: "50", reps: "12", rir: "2" }))
+  wA.items = [mA]
+  data.history = [wA]
+  data.approvals.push({ workout: wA.id, exercise: "machine", kg: 52.5, stationId: "st-a", loadMode: "machine_stack" })
+
+  // Same station gets approved weight
+  assert.equal(movement(data, "machine", target(athlete), false, { stationId: "st-a" }).sets[0].kg, "52.5")
+  // Different station or general NEVER inherits Station A weight or approval
+  assert.equal(movement(data, "machine", target(athlete), false, { stationId: "st-b" }).sets[0].kg, "")
+  assert.equal(movement(data, "machine", target(athlete)).sets[0].kg, "")
+
+  // Renaming Station A preserves history and baseline
+  data.settings!.stations[0].label = "Тренажёр №1 (угол)"
+  assert.equal(movement(data, "machine", target(athlete), false, { stationId: "st-a" }).stationLabel, "Тренажёр №1 (угол)")
+  assert.equal(movement(data, "machine", target(athlete), false, { stationId: "st-a" }).sets[0].kg, "52.5")
+
+  // Different load mode on same exercise does not mix history
+  const wPair = createWorkout(data, add(today, -3))
+  const mPair = movement(data, "dbbench", target(athlete), false, { loadMode: "per_dumbbell" })
+  mPair.sets.forEach((s) => Object.assign(s, { done: true, kg: "15", reps: "10" }))
+  wPair.items = [mPair]
+  data.history.push(wPair)
+  assert.equal(movement(data, "dbbench", target(athlete), false, { loadMode: "total" }).sets[0].kg, "")
+  assert.equal(movement(data, "dbbench", target(athlete), false, { loadMode: "per_dumbbell" }).sets[0].kg, "15")
+
+  // Switching station mid-session after logging a set preserves completed set and inserts blank new station
+  const active = createWorkout(data, today)
+  const current = movement(data, "machine", target(athlete), false, { stationId: "st-a" })
+  Object.assign(current.sets[0], { done: true, kg: "50", reps: "12" })
+  active.items = [current]
+  const switched = switchMovementStation(data, active, 0, { stationId: "st-b" })
+  assert.equal(switched.items.length, 2)
+  assert.equal(switched.nextIndex, 1)
+  assert.equal(switched.items[0].stationId, "st-a")
+  assert.equal(switched.items[0].sets.length, 1)
+  assert.equal(switched.items[1].stationId, "st-b")
+  assert.equal(switched.items[1].sets[0].kg, "")
+
+  // Correcting Station A by item index invalidates its approval without touching Station B
+  const edited = correctSet({ ...active, items: switched.items }, 0, 0, "45", "10")
+  assert.equal(edited.items[0].revised, true)
+  assert.equal(edited.items[0].sets[0].kg, "45")
+  assert.equal(edited.items[1].revised, undefined)
+})
+
+test("session pause excludes paused time and preserves rest countdown", () => {
+  const start = 1_000_000
+  const w = { ...createWorkout(fixture(), today), started: start, restEnd: start + 90_000 }
+  assert.equal(elapsedWorkoutMs(w, start + 60_000), 60_000)
+
+  const paused = pauseWorkout(w, start + 60_000)
+  assert.equal(paused.pausedAt, start + 60_000)
+  assert.equal(paused.restEnd, 0)
+  assert.equal(paused.restPausedMs, 30_000)
+  assert.equal(elapsedWorkoutMs(paused, start + 300_000), 60_000)
+
+  const resumed = resumeWorkout(paused, start + 180_000)
+  assert.equal(resumed.pausedAt, undefined)
+  assert.equal(resumed.pausedMs, 120_000)
+  assert.equal(resumed.restEnd, start + 210_000)
+  assert.equal(elapsedWorkoutMs(resumed, start + 240_000), 120_000)
+  assert.equal(total({ ...resumed, end: start + 240_000 }).ms, 120_000)
+})
+
+test("undo resets completed set and decline keeps weight without approval", () => {
+  const w = logged()
+  const undone = undoCompletedSet(w.items[0], 0)
+  assert.equal(undone.sets[0].done, false)
+  assert.equal(undone.sets[0].rir, "")
+  assert.equal(undone.stable, false)
+
+  // Without approval, next session keeps same weight (no silent increase)
+  const data = fixture()
+  data.history = [w]
+  assert.equal(nextWorkoutAction(w, data).kind, "progress")
+  assert.equal(movement(data, "bench", target(athlete)).sets[0].kg, "50")
+  assert.equal(data.approvals.length, 0)
+})
+
+test("priorities apply across goals, leg exclusion/restoration and future overrides preserve history", () => {
+  const avoid: import("../lib/catalog").Muscle[] = ["quads", "ham", "glutes", "calf"]
+  const p = { ...athlete, goal: 0, focus: ["back" as const], avoid }
+  const data = fixture()
+  const withoutLegs = generate(p, today, data)
+  for (const day of withoutLegs) {
+    for (const id of day.ids) {
+      const ex = exercise(id)
+      assert.ok(![ex.main, ...ex.secondary].some((g) => p.avoid.includes(g)))
+    }
+  }
+  assert.ok(secondaryExcluded("bench", ["triceps"]).includes("triceps"))
+
+  const restored = generate({ ...p, avoid: [] }, today, data)
+  assert.ok(restored.some((d) => d.ids.some((id) => ["quads", "ham", "glutes"].includes(exercise(id).main))))
+
+  // Priorities influence general hypertrophy goal (goal 0), not just goal 4
+  assert.ok(withoutLegs[0].ids.some((id) => exercise(id).main === "back"))
+
+  // Conflict diagnosis provides concrete fix when gear/exclusions block schedule
+  const impossible = diagnoseConstraints({ ...p, gear: [14], style: "ppl" }, data)
+  assert.ok(impossible.length > 0)
+  assert.ok(impossible.some((f) => f.action === "switch_full" || f.action === "clear_avoid"))
+
+  // Future plan override does not alter completed history
+  const done = logged(today)
+  data.history = [done]
+  const nextDate = withoutLegs.find((d) => d.date > today)!.date
+  data.settings!.planOverrides = { [nextDate]: { ids: ["pulldown", "curl"] } }
+  const updated = generate(p, today, data)
+  assert.deepEqual(updated.find((d) => d.date === nextDate)!.ids, ["pulldown", "curl"])
+  assert.deepEqual(data.history[0].items[0].id, "bench")
+})
+
+test("media contract validates schema and safely falls back offline for all 69 exercises", () => {
+  for (const ex of catalog) {
+    const res = resolveExerciseMedia(ex)
+    assert.equal(res.kind, "fallback")
+    assert.equal(res.fallback.exerciseId, ex.id)
+  }
+  const unverified = {
+    type: "image" as const,
+    url: "https://example.com/pose.jpg",
+    author: "Test Author",
+    license: "CC0",
+    altText: "Демонстрация",
+    reviewStatus: "unverified" as const,
+    fallback: { kind: "atlas" as const, exerciseId: "bench", note: "Fallback" },
+  }
+  assert.ok(exerciseMediaSchema.safeParse(unverified).success)
+  assert.equal(resolveExerciseMedia({ id: "bench", media: unverified }).kind, "fallback")
+  const approved = { ...unverified, reviewStatus: "approved" as const }
+  assert.equal(resolveExerciseMedia({ id: "bench", media: approved }).kind, "media")
+})

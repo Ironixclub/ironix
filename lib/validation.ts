@@ -2,11 +2,23 @@ import { mealRecord, nutrients } from "./nutrition"
 import { z } from "zod"
 import { catalog } from "./catalog"
 import { profileSchema } from "./model"
-import { valid } from "./training"
+import { approvalRecordKey, valid } from "./training"
 
 const exerciseId = z.enum(catalog.map((e) => e.id))
 const day = z.iso.date()
 const nonnegative = z.number().nonnegative()
+const loadModeSchema = z.enum(["total", "per_dumbbell", "per_side", "bodyweight_extra", "machine_stack"])
+const stationSchema = z.object({
+  id: z.string().regex(/^[a-zA-Z0-9-]+$/).min(1).max(40),
+  exercise: exerciseId,
+  label: z.string().trim().min(1).max(60),
+  loadMode: loadModeSchema.optional(),
+  kgStep: z.number().positive().max(100).optional(),
+})
+const planOverrideSchema = z.object({
+  ids: z.array(exerciseId),
+  stations: z.record(z.string(), z.string()).optional(),
+})
 const setSchema = z
   .object({
     slot: z.number().int().nonnegative().optional(),
@@ -42,6 +54,9 @@ export const workoutSchema = z.object({
   resting: z.object({ id: exerciseId, index: z.number().int().nonnegative() }).optional(),
   started: nonnegative,
   end: nonnegative.optional(),
+  pausedAt: nonnegative.optional(),
+  pausedMs: nonnegative.optional(),
+  restPausedMs: nonnegative.optional(),
   restEnd: nonnegative,
   current: z.number().int().nonnegative().optional(),
   items: z.array(
@@ -61,6 +76,9 @@ export const workoutSchema = z.object({
       revised: z.boolean().optional(),
       kgStep: z.number().positive().max(100).optional(),
       perDumbbell: z.boolean().optional(),
+      stationId: z.string().regex(/^[a-zA-Z0-9-]+$/).max(40).optional(),
+      stationLabel: z.string().max(60).optional(),
+      loadMode: loadModeSchema.optional(),
       id: exerciseId,
       pain: z.boolean(),
       stable: z.boolean(),
@@ -88,6 +106,10 @@ const settings = z.object({
   restDays: z.array(day).optional(),
   remindAfter: day.optional(),
   needsCalibration: z.boolean().optional(),
+  calibrationMode: z.enum(["gradual", "dedicated"]).optional(),
+  stations: z.array(stationSchema).optional(),
+  defaultStations: z.record(z.string(), z.string()).optional(),
+  planOverrides: z.record(day, planOverrideSchema).optional(),
   archive: z.array(day),
   blocked: z.array(exerciseId).optional(),
   pauses: z.array(z.object({ from: day, to: day.optional() })),
@@ -106,6 +128,8 @@ const approval = z.object({
   workout: z.string(),
   exercise: exerciseId,
   kg: nonnegative,
+  stationId: z.string().regex(/^[a-zA-Z0-9-]+$/).max(40).optional(),
+  loadMode: loadModeSchema.optional(),
 })
 export const snapshotSchema = z.object({
   data: z.object({
@@ -136,7 +160,7 @@ export function validRecord(key: string, payload: unknown) {
   }
   if (key.startsWith("approval:")) {
     const a = approval.safeParse(payload)
-    return a.success && key === "approval:" + a.data.exercise
+    return a.success && key === approvalRecordKey(a.data)
   }
   return false
 }

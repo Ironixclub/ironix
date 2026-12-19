@@ -1,4 +1,4 @@
-import { catalog, exercise, type Muscle, type Exercise } from "./catalog"
+import { catalog, exercise, muscles, type Muscle, type Exercise } from "./catalog"
 import {
   add,
   weekday,
@@ -29,6 +29,84 @@ export function allowed(e: Exercise, p: Profile) {
     ![e.main, ...e.secondary].some((g) => p.avoid.includes(g)) &&
     e.level <= (p.age < 18 || p.age >= 60 || p.limitations.trim() ? 0 : p.level)
   )
+}
+export function secondaryExcluded(id: string, avoid: Muscle[]): Muscle[] {
+  return exercise(id).secondary.filter((g) => avoid.includes(g))
+}
+export type ConstraintFix = {
+  message: string
+  action: "add_bodyweight" | "clear_avoid" | "switch_full" | "add_day" | "unblock"
+  muscle?: Muscle
+  label: string
+}
+export function diagnoseConstraints(p: Profile, data: Data): ConstraintFix[] {
+  const fixes: ConstraintFix[] = []
+  const choice = formatChoice(p, data)
+  if (!choice.pool.length) {
+    if (!p.gear.includes(14)) {
+      fixes.push({
+        message: "С выбранным оборудованием нет подходящих упражнений.",
+        action: "add_bodyweight",
+        label: "Добавить «Свой вес»",
+      })
+    }
+    if (p.avoid.length) {
+      const m = p.avoid[0]
+      fixes.push({
+        message: `Исключение «${muscles[m]}» убирает доступные движения (включая вторичную нагрузку).`,
+        action: "clear_avoid",
+        muscle: m,
+        label: `Вернуть «${muscles[m]}»`,
+      })
+    }
+    if (data.settings?.blocked?.length) {
+      fixes.push({
+        message: "Часть доступных движений заблокирована из-за боли.",
+        action: "unblock",
+        label: "Проверить ограничения в профиле",
+      })
+    }
+    return fixes
+  }
+  if (choice.warning) {
+    if (choice.warning.includes("Нужно занятий в неделю")) {
+      fixes.push({
+        message: choice.warning,
+        action: "switch_full",
+        label: "Переключить на «Всё тело»",
+      })
+      fixes.push({
+        message: "Либо добавьте ещё один тренировочный день в расписании.",
+        action: "add_day",
+        label: "Изменить дни недели",
+      })
+    } else if (choice.warning.includes("мешают исключения мышц") && p.avoid.length) {
+      fixes.push({
+        message: choice.warning,
+        action: "switch_full",
+        label: "Переключить на «Всё тело»",
+      })
+      fixes.push({
+        message: `Снять исключение с группы «${muscles[p.avoid[0]]}».`,
+        action: "clear_avoid",
+        muscle: p.avoid[0],
+        label: `Вернуть «${muscles[p.avoid[0]]}»`,
+      })
+    } else if (choice.warning.includes("не хватает оборудования") && !p.gear.includes(14)) {
+      fixes.push({
+        message: choice.warning,
+        action: "add_bodyweight",
+        label: "Добавить «Свой вес»",
+      })
+    } else {
+      fixes.push({
+        message: choice.warning,
+        action: "switch_full",
+        label: "Переключить на «Всё тело»",
+      })
+    }
+  }
+  return fixes
 }
 export const formats = {
   auto: ["Автоматический подбор", "Выбираем схему по вашим дням, опыту и доступным упражнениям."],
@@ -234,7 +312,7 @@ function planBlock(p: Profile, today: string, data: Data, withAdvice: boolean): 
           ? ["quads", "chest", "back", "ham", "core", ...groups]
           : groups
     const pool = available.filter((e) => groups.includes(e.main) && !tired.includes(e.main))
-    const preferred = focus.filter((g) => pool.some((e) => e.main === g)).slice(0, p.goal === 4 ? 3 : 1)
+    const preferred = focus.filter((g) => pool.some((e) => e.main === g)).slice(0, p.goal === 4 ? 3 : 2)
     const desired = [...preferred, ...order, ...pool.map((e) => e.main)]
     // Keep short full-body sessions balanced even with a strong focus preference.
     if (style === "full") {
@@ -261,7 +339,20 @@ function planBlock(p: Profile, today: string, data: Data, withAdvice: boolean): 
             options[style === "full" && p.days.length > 1 && options.length > 1 ? 1 : 0],
         )
     }
-    previous = picks.map((e) => e.main)
+    const override =
+      !data.history.some((w) => w.planned === date) && data.settings?.planOverrides?.[date]
+    const overriddenIds = override
+      ? override.ids.filter((id) => {
+          const ex = catalog.find((c) => c.id === id)
+          return (
+            ex &&
+            !data.settings?.blocked?.includes(id) &&
+            ![ex.main, ...ex.secondary].some((g) => p.avoid.includes(g))
+          )
+        })
+      : undefined
+    const finalIds = overriddenIds ?? picks.map((e) => e.id)
+    previous = finalIds.map((id) => exercise(id).main)
     const upper = previous.some((g) => !legs.includes(g) && g !== "core"),
       lower = previous.some((g) => legs.includes(g))
     return {
@@ -271,20 +362,22 @@ function planBlock(p: Profile, today: string, data: Data, withAdvice: boolean): 
         (tired.length
           ? "Вчера были запланированы или выполнены упражнения. Чередуем основные группы и оставляем запас."
           : undefined),
-      title: !picks.length
+      title: !finalIds.length
         ? "Восстановление"
-        : style !== "full"
+        : overriddenIds
           ? title
-          : upper && lower
-            ? "Всё тело"
-            : upper
-              ? "Верх тела"
-              : lower
-                ? "Низ тела"
-                : "Корпус",
-      ids: picks.map((e) => e.id),
+          : style !== "full"
+            ? title
+            : upper && lower
+              ? "Всё тело"
+              : upper
+                ? "Верх тела"
+                : lower
+                  ? "Низ тела"
+                  : "Корпус",
+      ids: finalIds,
       target: t,
-      minutes: Math.min(p.minutes, picks.length * (t.rest > 120 ? 12 : 10)),
+      minutes: Math.min(p.minutes, finalIds.length * (t.rest > 120 ? 12 : 10)),
     }
   })
 }
