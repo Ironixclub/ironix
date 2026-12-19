@@ -6,7 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Ellipsis,
-  HelpCircle,
+  BookOpen,
   Info,
   MapPin,
   Pause,
@@ -205,6 +205,8 @@ export function Active({
       return
     }
     lock.current = performance.now()
+    // Bring the timer (or the next set) back into reach after scrolling to the input.
+    window.scrollTo(0, 0)
     setSwStart(null)
     setSwElapsed(0)
     const following = sets.findIndex((s, j) => j > i && !s.done && !s.warmup)
@@ -270,12 +272,21 @@ export function Active({
     const fit = () => {
       if (viewport.scale !== 1) return
       root.style.setProperty("--visible-height", viewport.height + "px")
+      root.style.setProperty(
+        "--keyboard",
+        Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop) + "px",
+      )
+      root.style.setProperty("--visual-top", viewport.offsetTop + "px")
       const el = document.activeElement
       if (el instanceof HTMLInputElement && root.contains(el)) el.scrollIntoView({ block: "nearest" })
     }
     fit()
     viewport.addEventListener("resize", fit)
-    return () => viewport.removeEventListener("resize", fit)
+    viewport.addEventListener("scroll", fit)
+    return () => {
+      viewport.removeEventListener("resize", fit)
+      viewport.removeEventListener("scroll", fit)
+    }
   }, [])
 
   const unfinished = (x: Movement) => !restricted(x) && x.sets.some((s) => !s.done)
@@ -283,6 +294,9 @@ export function Active({
   const next = after >= 0 ? after : w.items.findIndex((x, i) => i < idx && unfinished(x))
   const complete = w.items.filter((x) => x.sets.length && x.sets.every((s) => s.done)).length
   const swCurrent = swElapsed + (swStart !== null ? Math.max(0, now - swStart) : 0)
+
+  const restFraction = cooling ? Math.min(1, rest / Math.max(1, m.target.rest * 1000)) : 0
+  const finishInDock = !isPausedSession && !cooling && !pendingSet && next < 0 && stats.sets > 0 && !!m
 
   return (
     <div ref={frame} className="stack active">
@@ -296,7 +310,6 @@ export function Active({
               <b className="time">{clock(elapsedWorkoutMs(w, now))}</b>
               <button
                 className="chip"
-                style={{ minHeight: 30, padding: "2px 10px", fontSize: 12 }}
                 aria-label={isPausedSession ? "Продолжить занятие" : "Пауза занятия"}
                 onClick={() => {
                   const at = Date.now()
@@ -308,13 +321,12 @@ export function Active({
                 {isPausedSession ? "Старт" : "Пауза"}
               </button>
             </div>
-            <small>
-              Упражнений: {complete} из {w.items.length}
-            </small>
           </div>
-          <button className="chip" onClick={() => open("end")}>
-            Завершить
-          </button>
+          {!finishInDock && (
+            <button className="link" onClick={() => open("end")}>
+              Завершить
+            </button>
+          )}
         </div>
         <progress aria-label="Выполненные подходы" max={count || 1} value={stats.sets} />
       </div>
@@ -323,19 +335,8 @@ export function Active({
         <div className="noticeBox" role="status">
           <div className="between wrap">
             <span>
-              <b>Занятие на паузе</b> — таймер занятия и отдыха остановлен.
+              <b>Занятие на паузе</b> · время занятия и отдыха остановлено.
             </span>
-            <button
-              className="primary"
-              onClick={() => {
-                const at = Date.now()
-                tick(at)
-                save(resumeWorkout(w, at))
-              }}
-            >
-              <Play size={16} />
-              Продолжить занятие
-            </button>
           </div>
         </div>
       )}
@@ -427,14 +428,6 @@ export function Active({
                 </button>
                 <button
                   className="circle"
-                  aria-label="Инструкция"
-                  title="Инструкция"
-                  onClick={() => open("mentor")}
-                >
-                  <HelpCircle size={19} />
-                </button>
-                <button
-                  className="circle"
                   aria-label="Параметры упражнения"
                   onClick={() => open("settings")}
                 >
@@ -461,54 +454,15 @@ export function Active({
                   {stationLabel ? stationLabel : "Общая станция"}
                 </button>
 
-                {/* Optional explicit set stopwatch (never blocks fast recording) */}
-                {!stopped && !cooling && pendingSet && (
-                  <div className="row" style={{ gap: 6 }}>
-                    <button
-                      type="button"
-                      className="chip"
-                      aria-label="Секундомер подхода"
-                      onClick={() => {
-                        if (swStart !== null) {
-                          setSwElapsed((v) => v + Math.max(0, Date.now() - swStart))
-                          setSwStart(null)
-                        } else {
-                          setSwStart(Date.now())
-                        }
-                      }}
-                    >
-                      <Timer size={14} />
-                      {swCurrent > 0 || swStart !== null ? clock(swCurrent) : "Таймер подхода"}
-                    </button>
-                    {swCurrent > 0 && (
-                      <button
-                        type="button"
-                        className="circle small"
-                        aria-label="Сбросить секундомер"
-                        onClick={() => {
-                          setSwStart(null)
-                          setSwElapsed(0)
-                        }}
-                      >
-                        <RotateCcw size={13} />
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              <div className="coachLinks">
-                {!stopped && (
-                  <>
-                    <button className="link" onClick={() => open("replace")}>
-                      Заменить
-                    </button>
-                    <button className="link danger" onClick={() => open("pain")}>
-                      <ShieldAlert size={15} />
-                      Боль · остановить
-                    </button>
-                  </>
-                )}
+                <button
+                  className="chip techniqueButton"
+                  aria-label="Инструкция"
+                  title="Инструкция"
+                  onClick={() => open("mentor")}
+                >
+                  <BookOpen />
+                  Техника
+                </button>
               </div>
 
               {stopped ? (
@@ -517,10 +471,34 @@ export function Active({
                 </div>
               ) : cooling ? (
                 <div className="setCard resting">
-                  <span className="cue">Отдых между подходами</span>
-                  <strong className="loadDigits" role="timer">
-                    {clock(Math.ceil(rest / 1000) * 1000)}
-                  </strong>
+                  <div className="restDisc">
+                    <svg viewBox="0 0 220 220" aria-hidden="true">
+                      <circle cx="110" cy="110" r="99" stroke="var(--ix-edge)" />
+                      <circle
+                        cx="110"
+                        cy="110"
+                        r="99"
+                        pathLength="100"
+                        stroke="var(--ix-text)"
+                        strokeLinecap="round"
+                        transform="rotate(-90 110 110)"
+                        strokeDasharray={100 * restFraction + " 100"}
+                      />
+                      <circle
+                        cx="110"
+                        cy="110"
+                        r="90"
+                        pathLength="120"
+                        stroke="#747e89"
+                        strokeWidth="4"
+                        strokeDasharray=".22 1.78"
+                      />
+                    </svg>
+                    <span className="cue">Отдых между подходами</span>
+                    <strong className="loadDigits" role="timer">
+                      {clock(Math.ceil(rest / 1000) * 1000)}
+                    </strong>
+                  </div>
                   <div className="row">
                     <button
                       className="chip"
@@ -554,12 +532,7 @@ export function Active({
                   )}
                 </div>
               ) : pendingSet ? (
-                <SetCard
-                  m={m}
-                  index={pending}
-                  edit={() => input(pending)}
-                  onAdjust={adjustPending}
-                />
+                <SetCard m={m} index={pending} disabled={isPausedSession} onAdjust={adjustPending} />
               ) : (
                 <div className="setCard exerciseTotal">
                   <span className="cue">Рабочие подходы</span>
@@ -595,6 +568,52 @@ export function Active({
                     }
                   />
                 </>
+              )}
+
+              {!stopped && (
+                <div className="coachLinks">
+                  {!cooling && pendingSet && (
+                    <div className="row" style={{ gap: 6 }}>
+                      <button
+                        type="button"
+                        className="chip"
+                        aria-label="Секундомер подхода"
+                        onClick={() => {
+                          if (swStart !== null) {
+                            setSwElapsed((v) => v + Math.max(0, Date.now() - swStart))
+                            setSwStart(null)
+                          } else {
+                            setSwStart(Date.now())
+                          }
+                        }}
+                      >
+                        <Timer size={14} />
+                        {swCurrent > 0 || swStart !== null ? clock(swCurrent) : "Секундомер"}
+                      </button>
+                      {swCurrent > 0 && (
+                        <button
+                          type="button"
+                          className="circle small"
+                          aria-label="Сбросить секундомер"
+                          onClick={() => {
+                            setSwStart(null)
+                            setSwElapsed(0)
+                          }}
+                        >
+                          <RotateCcw size={13} />
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  <button className="link" onClick={() => open("replace")}>
+                    Заменить
+                  </button>
+                  <button className="link danger" onClick={() => open("pain")}>
+                    <ShieldAlert size={15} />
+                    Боль · остановить
+                  </button>
+                </div>
               )}
 
               <SetTable m={m} index={pending} edit={input} />
@@ -648,6 +667,7 @@ export function Active({
               className="primary"
               onClick={() => {
                 lock.current = -Infinity
+                window.scrollTo(0, 0)
                 update({ restEnd: 0 })
               }}
             >
@@ -657,12 +677,13 @@ export function Active({
             <>
               <button
                 className="primary"
+                aria-label={prepared ? "Записать · " + score(pendingSet) : undefined}
                 onClick={() => (prepared ? record(pending, pendingSet) : input(pending))}
               >
                 {prepared ? (
                   <>
                     <Check />
-                    Записать · {score(pendingSet)}
+                    Записать подход <span>{score(pendingSet)}</span>
                   </>
                 ) : (
                   "Указать результат"
@@ -690,9 +711,9 @@ export function Active({
               Следующее: {exercise(w.items[next].id).name}
               <ChevronRight />
             </button>
-          ) : stats.sets > 0 ? (
+          ) : finishInDock ? (
             <button className="primary" onClick={() => open("end")}>
-              Завершить тренировку
+              Завершить
               <Check />
             </button>
           ) : null}
@@ -741,7 +762,9 @@ export function Active({
               <span>
                 <b>{st.label}</b>
                 <small>
-                  {st.loadMode ? loadModeLabels[st.loadMode] : loadModeLabels[defaultLoadMode(st.exercise)]}
+                  {st.loadMode
+                    ? loadModeLabels[st.loadMode]
+                    : loadModeLabels[defaultLoadMode(st.exercise)]}
                   {st.kgStep ? " · шаг " + String(st.kgStep).replace(".", ",") + " кг" : ""}
                 </small>
               </span>
@@ -750,7 +773,10 @@ export function Active({
           ))}
 
           {m.stationId && (
-            <div className="stack" style={{ gap: 6, borderTop: "1px solid var(--color-hairline)", paddingTop: 10 }}>
+            <div
+              className="stack"
+              style={{ gap: 6, borderTop: "1px solid var(--color-hairline)", paddingTop: 10 }}
+            >
               <label>
                 Переименовать текущую станцию
                 <input
@@ -776,7 +802,10 @@ export function Active({
             </div>
           )}
 
-          <div className="stack" style={{ gap: 8, borderTop: "1px solid var(--color-hairline)", paddingTop: 10 }}>
+          <div
+            className="stack"
+            style={{ gap: 8, borderTop: "1px solid var(--color-hairline)", paddingTop: 10 }}
+          >
             <h3>Добавить станцию</h3>
             <label>
               Номер или название (например, Тренажёр №4)
@@ -827,9 +856,7 @@ export function Active({
                 const res = switchMovementStation(
                   {
                     ...data,
-                    settings: data.settings
-                      ? { ...data.settings, stations: nextStations }
-                      : undefined,
+                    settings: data.settings ? { ...data.settings, stations: nextStations } : undefined,
                   },
                   w,
                   idx,

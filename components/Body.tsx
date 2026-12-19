@@ -63,14 +63,14 @@ export function Body({ selected, secondary = [], toggle, zoom = false, danger = 
                     key={slug}
                     fill={
                       !muscle
-                        ? "#e5e5e5"
+                        ? "#41474f"
                         : active
                           ? danger
-                            ? "#e7000b"
-                            : "#0a0a0a"
+                            ? "var(--color-ember)"
+                            : "var(--ix-text)"
                           : secondary.includes(muscle)
-                            ? "#737373"
-                            : "#d4d4d4"
+                            ? "#9ca7b5"
+                            : "#636e7b"
                     }
                     role={select ? "button" : undefined}
                     tabIndex={select ? 0 : undefined}

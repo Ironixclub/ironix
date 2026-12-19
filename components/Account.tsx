@@ -20,6 +20,7 @@ import { loadModeLabels } from "@/lib/training"
 import { cloud } from "@/lib/storage"
 import { Modal } from "./Shared"
 import type { Screen } from "./Home"
+import { Plate } from "./Plate"
 
 export function Welcome({
   cloudAvailable,
@@ -37,14 +38,14 @@ export function Welcome({
   return (
     <div className="welcomeEntry">
       <section className="welcomeCard">
-        <img className="logo" src="/brand/ironix-logo-dark.svg" alt="IRONIX" />
+        <div className="welcomeArt">
+          <Plate />
+        </div>
+        <img className="logo" src="/brand/ironix-logo.svg" alt="IRONIX" />
         <div className="stack" style={{ gap: 6 }}>
           <span className="kicker">Бесплатная бета</span>
           <h1>Дневник силовых тренировок</h1>
-          <p>
-            Настройте программу под своё оборудование, записывайте подходы одной рукой и следите за
-            реальным прогрессом.
-          </p>
+          <p>Составьте программу под свой зал, записывайте подходы и следите за прогрессом.</p>
         </div>
 
         {authNotice && (
@@ -65,25 +66,18 @@ export function Welcome({
             <button className="outline" onClick={onGuest}>
               Попробовать без аккаунта
             </button>
-            <small className="text-center">
-              Тренировки сохранятся только в этом браузере.
-            </small>
+            <small className="text-center">Тренировки сохранятся только в этом браузере.</small>
           </div>
         ) : (
           <div className="stack" style={{ gap: 10 }}>
             <div className="noticeBox" role="status">
               <b>Локальный режим</b>
-              <small>
-                Облачный вход пока не настроен на этом адресе. Приложение полностью работает на
-                устройстве без регистрации.
-              </small>
+              <small>На этом адресе доступна тренировка без регистрации.</small>
             </div>
             <button className="primary" onClick={onGuest}>
               Попробовать без аккаунта
             </button>
-            <small className="text-center">
-              Тренировки сохранятся только в этом браузере.
-            </small>
+            <small className="text-center">Тренировки сохранятся только в этом браузере.</small>
           </div>
         )}
       </section>
@@ -220,7 +214,13 @@ export function Auth({
             <div className="stack" style={{ gap: 4 }}>
               <label>
                 Электронная почта
-                <input name="email" type="email" autoComplete="email" placeholder="you@example.com" aria-invalid={!!emailError} />
+                <input
+                  name="email"
+                  type="email"
+                  autoComplete="email"
+                  placeholder="you@example.com"
+                  aria-invalid={!!emailError}
+                />
               </label>
               {emailError && <span className="fieldError">{emailError}</span>}
             </div>
@@ -255,9 +255,7 @@ export function Auth({
             <button className="primary" disabled={busy}>
               {busy ? "Подождите…" : signup ? "Создать аккаунт" : "Войти"}
             </button>
-            <small>
-              Гостевые данные хранятся отдельно и не объединяются с аккаунтом без согласия.
-            </small>
+            <small>Гостевые данные хранятся отдельно и не объединяются с аккаунтом без согласия.</small>
           </form>
         ) : (
           <div className="noticeBox" role="status">
@@ -399,8 +397,12 @@ export function ProfilePage({
         </div>
         <div className={syncState === "error" ? "alertBox" : "noticeBox"} role="status">
           <div className="between wrap">
-            <b>{status}</b>
-            {email && (syncState === "error" || syncState === "pending") && (
+            <b>
+              {email && !inOverlay && (syncState === "error" || syncState === "pending")
+                ? "Хранение черновика"
+                : status}
+            </b>
+            {email && inOverlay && (syncState === "error" || syncState === "pending") && (
               <button className="link" onClick={retrySync}>
                 <RefreshCw size={15} />
                 Повторить
@@ -424,11 +426,7 @@ export function ProfilePage({
           onClick={() => (inOverlay && onReturnToSetup ? onReturnToSetup() : go("setup"))}
         >
           <Settings2 />
-          {inOverlay
-            ? "Вернуться к настройке"
-            : configured
-              ? "Изменить программу"
-              : "Составить план"}
+          {inOverlay ? "Вернуться к настройке" : configured ? "Изменить программу" : "Составить план"}
         </button>
         {email ? (
           <button className="secondary" onClick={logout}>
@@ -501,8 +499,7 @@ export function ProfilePage({
         <section className="panel content stack">
           <h2>Станции в зале</h2>
           <small>
-            Отображаемое название можно менять без потери истории. Разные станции хранят отдельные
-            веса.
+            Отображаемое название можно менять без потери истории. Разные станции хранят отдельные веса.
           </small>
           {stations.map((st) => (
             <div key={st.id} className="between">

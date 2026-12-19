@@ -403,7 +403,7 @@ export function Library({
           <input
             aria-label="Поиск"
             type="search"
-            placeholder="Упражнение, мышца, инвентарь"
+            placeholder="Поиск упражнений"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />

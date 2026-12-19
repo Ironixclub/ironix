@@ -793,7 +793,6 @@ export function Setup({
               )}
 
               <div className="weekPreview">
-                <h3>Первая неделя</h3>
                 {weekPreview.map((day) => (
                   <div className="previewDay" key={day.date}>
                     <div className="between">

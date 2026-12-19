@@ -1,13 +1,5 @@
-import { useState } from "react"
-import {
-  CalendarDays,
-  Check,
-  ChevronLeft,
-  ChevronRight,
-  LockKeyhole,
-  Plus,
-  Trophy,
-} from "lucide-react"
+import { useId, useState } from "react"
+import { CalendarDays, Check, ChevronLeft, ChevronRight, LockKeyhole, Plus, Trophy } from "lucide-react"
 import { exercise } from "@/lib/catalog"
 import {
   add,
@@ -175,7 +167,9 @@ function Suggestion({
           <small>Недостаточно совместимых рабочих данных для сравнения.</small>
         ))}
       {(!w.calibration || m.pain) && <p>{tip.reason}</p>}
-      {keep && <small>Оставляем прежний вес ({kg !== undefined ? fmt(kg) + " кг" : "без изменений"}).</small>}
+      {keep && (
+        <small>Оставляем прежний вес ({kg !== undefined ? fmt(kg) + " кг" : "без изменений"}).</small>
+      )}
       {!keep &&
         kg !== undefined &&
         isLatest &&
@@ -255,7 +249,11 @@ export function Report({
   const [editing, edit] = useState(false)
   const t = total(w),
     best = records(w, data.history),
-    signature = (x: Workout) => x.items.map((m) => movementKey(m)).sort().join("|"),
+    signature = (x: Workout) =>
+      x.items
+        .map((m) => movementKey(m))
+        .sort()
+        .join("|"),
     prev = data.history.find((x) => x.started < w.started && signature(x) === signature(w))
   const diff = prev ? t.volume - total(prev).volume : 0,
     next = plans.find(
@@ -269,7 +267,7 @@ export function Report({
   const action = nextWorkoutAction(w, data, next)
 
   return (
-    <div className="stack narrow">
+    <div className="stack narrow report">
       <button className="link self-start" onClick={back}>
         <ChevronLeft />
         Назад
@@ -295,7 +293,9 @@ export function Report({
             {fmt(diff)} кг объёма.
           </small>
         ) : (
-          <small>Первое совместимое занятие с таким составом и станциями — база для сравнения создана.</small>
+          <small>
+            Первое совместимое занятие с таким составом и станциями — база для сравнения создана.
+          </small>
         )}
         {best.map((m, idx) => (
           <div className="noticeBox" key={m.id + "-" + idx}>
@@ -303,12 +303,7 @@ export function Report({
               <Trophy size={16} />
               Новый максимум · {exercise(m.id).name}
               {m.stationLabel ? " (" + resolveStationLabel(data, m) + ")" : ""} ·{" "}
-              {fmt(
-                Math.max(
-                  0,
-                  ...m.sets.filter(working).map((s) => Number(s.kg.replace(",", "."))),
-                ),
-              )}{" "}
+              {fmt(Math.max(0, ...m.sets.filter(working).map((s) => Number(s.kg.replace(",", ".")))))}{" "}
               кг
             </b>
           </div>
@@ -362,9 +357,7 @@ function Correction({
   const [copy, set] = useState(w)
   const conflict = JSON.stringify(source) !== JSON.stringify(w)
   const invalid = copy.items.some((m, mIdx) =>
-    m.sets.some(
-      (s, i) => s.done && !validEntry(m, s) && s !== source.items[mIdx]?.sets[i],
-    ),
+    m.sets.some((s, i) => s.done && !validEntry(m, s) && s !== source.items[mIdx]?.sets[i]),
   )
   return (
     <Modal title="Исправить подходы" close={close}>
@@ -443,6 +436,7 @@ function Correction({
 }
 
 function Chart({ points, unit }: { points: { date: string; v: number }[]; unit: string }) {
+  const gradient = useId()
   const [selected, set] = useState<number>()
   if (!points.length) return <small>Нет записей за выбранный период.</small>
   const min = Math.min(...points.map((p) => p.v)),
@@ -456,17 +450,30 @@ function Chart({ points, unit }: { points: { date: string; v: number }[]; unit: 
     <div className="chart stack" style={{ gap: 6 }}>
       <div className="between">
         <b>
-          {fmt(pos.v)} {unit}
+          {fmt(pos.v)} <span>{unit}</span>
         </b>
         <small>{dateLabel(pos.date)}</small>
       </div>
       <svg viewBox="0 0 320 112" role="group" aria-label="Динамика показателя">
+        <defs>
+          <linearGradient id={gradient} x1="0" x2="0" y1="0" y2="1">
+            <stop stopColor="#cbd6e5" stopOpacity=".32" />
+            <stop offset="1" stopColor="#cbd6e5" stopOpacity="0" />
+          </linearGradient>
+        </defs>
         {[14, 55, 96].map((y) => (
-          <path key={y} d={"M12 " + y + "h296"} stroke="#e5e5e5" strokeDasharray="3 4" />
+          <path key={y} d={"M12 " + y + "h296"} stroke="var(--edge)" strokeDasharray="3 4" />
         ))}
+        {points.length > 1 && (
+          <polygon
+            points={"12,109 " + coords.map((pair) => pair.join(",")).join(" ") + " 308,109"}
+            fill={"url(#" + gradient + ")"}
+          />
+        )}
         <polyline
+          strokeLinejoin="round"
           points={coords.map((pair) => pair.join(",")).join(" ")}
-          stroke="#0a0a0a"
+          stroke="var(--ti)"
           strokeWidth="2"
           fill="none"
         />
@@ -484,15 +491,26 @@ function Chart({ points, unit }: { points: { date: string; v: number }[]; unit: 
             }}
             onClick={() => set(i)}
           >
+            {points[i] === pos && (
+              <>
+                <path
+                  d={"M" + cx + " 6V105"}
+                  stroke="var(--muted)"
+                  opacity=".6"
+                  strokeDasharray="3 4"
+                />
+                <circle cx={cx} cy={cy} r="11" fill="var(--ti)" opacity=".18" />
+              </>
+            )}
             <circle
               cx={cx}
               cy={cy}
               r={points[i] === pos ? 5 : 3.5}
-              fill={points[i] === pos ? "#0a0a0a" : "#ffffff"}
-              stroke="#0a0a0a"
+              fill={points[i] === pos ? "var(--ti)" : "var(--ix-panel)"}
+              stroke="var(--ti)"
               strokeWidth="2"
             />
-            <circle cx={cx} cy={cy} r={12} fill="transparent">
+            <circle cx={cx} cy={cy} r={20} fill="transparent">
               <title>
                 {dateLabel(points[i].date)} · {points[i].v} {unit}
               </title>
@@ -500,10 +518,14 @@ function Chart({ points, unit }: { points: { date: string; v: number }[]; unit: 
           </g>
         ))}
       </svg>
-      <div className="between">
-        <small>{dateLabel(points[0].date)}</small>
-        <small>{dateLabel(points.at(-1)!.date)}</small>
-      </div>
+      {points.length > 1 ? (
+        <div className="between">
+          <small>{dateLabel(points[0].date)}</small>
+          <small>{dateLabel(points.at(-1)!.date)}</small>
+        </div>
+      ) : (
+        <small className="text-center">Одна запись за период</small>
+      )}
     </div>
   )
 }
@@ -555,15 +577,9 @@ export function Progress({
         <section className="panel content empty" style={{ paddingBlock: 40 }}>
           <CalendarDays size={28} />
           <h2>История пока пуста</h2>
-          <p>
-            Завершите первую тренировку — здесь появятся динамика объёма, календарь, личные рекорды
-            и детализация по станциям.
-          </p>
+          <p>Завершите первую тренировку, чтобы увидеть здесь объём и рабочие веса.</p>
           <div className="row wrap" style={{ justifyContent: "center" }}>
-            <button
-              className="primary"
-              onClick={() => (configured ? go("home") : go("setup"))}
-            >
+            <button className="primary" onClick={() => (configured ? go("home") : go("setup"))}>
               {configured ? "К сегодняшней тренировке" : "Составить план"}
             </button>
             <button className="secondary" onClick={() => editDay(today)}>
@@ -626,7 +642,9 @@ export function Progress({
             label:
               exercise(m.id).name +
               (stLabel ? " · " + stLabel : "") +
-              (lm === "total" || lm === "machine_stack" ? "" : " · " + (lm === "unknown" ? "старый формат" : loadModeLabels[lm])),
+              (lm === "total" || lm === "machine_stack"
+                ? ""
+                : " · " + (lm === "unknown" ? "старый формат" : loadModeLabels[lm])),
           })
         }
       }
@@ -690,7 +708,12 @@ export function Progress({
           <h1>Прогресс</h1>
           <small>{intervalLabel}</small>
         </div>
-        <div className="switcher periods" style={{ minWidth: 260 }}>
+        <div className="switcher periods" role="group" aria-label="Период">
+          <span
+            className="selection"
+            aria-hidden="true"
+            style={{ transform: "translateX(" + [7, 30, 0].indexOf(period) * 100 + "%)" }}
+          />
           {[7, 30, 0].map((n) => (
             <button key={n} aria-pressed={n === period} onClick={() => range(n)}>
               {n ? n + " дней" : "Всё время"}
@@ -699,25 +722,8 @@ export function Progress({
         </div>
       </div>
 
-      <Numbers
-        values={[
-          ["Тренировки", recent.length],
-          ["Объём", fmt(aggregate.volume) + " кг"],
-          ["Подходы", aggregate.sets],
-          ["Повторы", fmt(aggregate.reps)],
-        ]}
-      />
-
-      <div className="twocol">
-        <section className="panel content stack">
-          <div className="between">
-            <h2>Динамика нагрузки</h2>
-            {selectedSeries && (
-              <button className="link" onClick={() => setDrillKey(selectedSeries.key)}>
-                История станции
-              </button>
-            )}
-          </div>
+      <div className="twocol insights">
+        <section className="panel content stack trend" aria-label="Динамика нагрузки">
           <select aria-label="Показатель" value={mode} onChange={(e) => choose(e.target.value)}>
             <option value="">Объём тренировки</option>
             {seriesOptions.map((s) => (
@@ -727,9 +733,57 @@ export function Progress({
             ))}
           </select>
           <Chart points={points} key={mode + period} unit="кг" />
+          {selectedSeries && (
+            <button className="link" onClick={() => setDrillKey(selectedSeries.key)}>
+              История станции <ChevronRight />
+            </button>
+          )}
+          {recent.length > 0 && !selectedSeries && (
+            <div className="periodTotals">
+              <div className="between">
+                <span className="row">
+                  {recent.length > 1 ? "За период · " + fmt(aggregate.volume) + " кг" : "Объём"}
+                  <VolumeInfo />
+                </span>
+                <small>
+                  {aggregate.sets} подх. · {fmt(aggregate.reps)} повт.
+                </small>
+              </div>
+              {recent.length > 1 && <small>Тренировок за период · {recent.length}</small>}
+            </div>
+          )}
+        </section>
+        <section className="stack historyList">
+          <h2>История</h2>
+          <input
+            aria-label="Поиск по истории"
+            type="search"
+            placeholder="Упражнение, дата или тренировка"
+            value={search}
+            onChange={(e) => find(e.target.value)}
+          />
+          {matches.length ? (
+            matches.map((w) => (
+              <button key={w.id} className="item" onClick={() => report(w)}>
+                <CalendarDays size={18} />
+                <span className="grow">
+                  <b>{w.title}</b>
+                  <small>
+                    {dateLabel(w.date)} {w.date.slice(0, 4)} · {clock(total(w).ms)} ·{" "}
+                    {fmt(total(w).volume)} кг
+                  </small>
+                </span>
+                <ChevronRight size={17} />
+              </button>
+            ))
+          ) : (
+            <small>Нет записей за выбранный интервал с такими условиями.</small>
+          )}
         </section>
 
-        <section className="panel content stack">
+        <section className="panel content stack calendar">
+          <h2>Календарь тренировок</h2>
+          <small>Все занятия за месяц, независимо от периода графика</small>
           <div className="between">
             <button
               className="circle"
@@ -779,34 +833,6 @@ export function Progress({
         </section>
 
         <section className="panel content stack">
-          <h2>История</h2>
-          <input
-            aria-label="Поиск по истории"
-            type="search"
-            placeholder="Упражнение, дата или тренировка"
-            value={search}
-            onChange={(e) => find(e.target.value)}
-          />
-          {matches.length ? (
-            matches.map((w) => (
-              <button key={w.id} className="item" onClick={() => report(w)}>
-                <CalendarDays size={18} />
-                <span className="grow">
-                  <b>{w.title}</b>
-                  <small>
-                    {dateLabel(w.date)} {w.date.slice(0, 4)} · {clock(total(w).ms)} ·{" "}
-                    {fmt(total(w).volume)} кг
-                  </small>
-                </span>
-                <ChevronRight size={17} />
-              </button>
-            ))
-          ) : (
-            <small>Нет записей за выбранный интервал с такими условиями.</small>
-          )}
-        </section>
-
-        <section className="panel content stack">
           <div className="between wrap">
             <h2>Личные рекорды</h2>
             <div className="switcher" style={{ minWidth: 200 }}>
@@ -814,7 +840,7 @@ export function Progress({
                 <button
                   key={n}
                   aria-pressed={prPeriod === n}
-                  style={{ fontSize: 12, padding: "4px 6px", minHeight: 30 }}
+                  style={{ fontSize: 12, padding: "4px 6px", minHeight: 44 }}
                   onClick={() => setPrPeriod(n)}
                 >
                   {n ? n + " д." : "Всё"}

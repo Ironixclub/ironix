@@ -4,7 +4,7 @@ import { exercise } from "@/lib/catalog"
 import type { Topic } from "@/lib/assistance"
 import { answer } from "@/lib/mentor"
 import type { Movement, Settings } from "@/lib/model"
-import { Modal } from "./Shared"
+import { Illustration, Modal } from "./Shared"
 
 export function GuideDetails({ id }: { id: string }) {
   const g = guides[id]
@@ -75,9 +75,12 @@ export function Mentor({
   return (
     <Modal title="Инструкция" close={close}>
       <div className="guideBox stack">
-        <div>
-          <small>Справка IRONIX · работает офлайн без ИИ</small>
-          <h3>{exercise(id).name}</h3>
+        <div className="row">
+          <Illustration id={id} />
+          <div>
+            <small>Справка IRONIX · работает офлайн без ИИ</small>
+            <h3>{exercise(id).name}</h3>
+          </div>
         </div>
         {blocked ? (
           <p role="alert">{answer(id, ["pain"], m, true)}</p>

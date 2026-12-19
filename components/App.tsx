@@ -67,9 +67,7 @@ const baseRoutes = [
   ["progress", "Прогресс", ChartNoAxesCombined],
 ] as const
 
-const routes = clubEnabled
-  ? ([...baseRoutes, ["club", "Клуб", Users]] as const)
-  : baseRoutes
+const routes = clubEnabled ? ([...baseRoutes, ["club", "Клуб", Users]] as const) : baseRoutes
 
 type Identity = { id: string; email: string }
 type BootState =
@@ -140,7 +138,7 @@ export function App({ account = false }: { account?: boolean }) {
   if (boot.kind === "booting") {
     return (
       <div className="splash" aria-busy="true">
-        <img src="/brand/ironix-logo-dark.svg" alt="IRONIX" />
+        <img src="/brand/ironix-logo.svg" alt="IRONIX" />
       </div>
     )
   }
@@ -559,16 +557,11 @@ function Session({
   const isFocus = view === "active" || view === "setup" || view === "auth" || view === "loading"
   const w = data.history.find((x) => x.id === result)
   const navActive = (key: string) => key === view || (view === "report" && key === "progress")
+  const tabIndex = routes.findIndex(([key]) => navActive(key))
   const realStreak = configured ? streak(data, today) : 0
 
   if (view === "auth") {
-    return (
-      <Auth
-        back={() => go("home")}
-        backLabel="В локальный режим"
-        initialMode="signin"
-      />
-    )
+    return <Auth back={() => go("home")} backLabel="В локальный режим" initialMode="signin" />
   }
 
   return (
@@ -577,7 +570,7 @@ function Session({
         <aside className="sideNav" aria-label="Боковая навигация">
           <div className="sideBrand">
             <button onClick={() => go("home")} aria-label="IRONIX — на главную">
-              <img className="logo" src="/brand/ironix-logo-dark.svg" alt="IRONIX" />
+              <img className="logo" src="/brand/ironix-logo.svg" alt="IRONIX" />
             </button>
           </div>
           {routes.map(([key, label, Icon]) => (
@@ -598,10 +591,21 @@ function Session({
               aria-label="Открыть профиль"
               onClick={() => go("profile")}
             >
-              <span className={view === "profile" ? "avatar light" : "avatar"} style={{ width: 28, height: 28, fontSize: 12 }}>
+              <span
+                className={view === "profile" ? "avatar light" : "avatar"}
+                style={{ width: 28, height: 28, fontSize: 12 }}
+              >
                 {configured && profile?.name ? profile.name[0].toUpperCase() : <UserRound size={15} />}
               </span>
-              <span className="grow" style={{ textAlign: "left", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              <span
+                className="grow"
+                style={{
+                  textAlign: "left",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
                 {configured && profile?.name ? profile.name : guest ? "Гость" : "Профиль"}
               </span>
             </button>
@@ -612,13 +616,7 @@ function Session({
 
       <div>
         <header
-          className={
-            view === "active"
-              ? "sessionHeader"
-              : isFocus
-                ? "simpleHeader"
-                : "appHeader"
-          }
+          className={view === "active" ? "sessionHeader" : isFocus ? "simpleHeader" : "appHeader"}
         >
           <div className="shell top">
             <button
@@ -631,7 +629,7 @@ function Session({
               }}
               aria-label="IRONIX — на главную"
             >
-              <img className="logo" src="/brand/ironix-logo-dark.svg" alt="IRONIX" />
+              <img className="logo" src="/brand/ironix-logo.svg" alt="IRONIX" />
             </button>
             <div className="headerActions">
               {configured && view === "home" && (
@@ -646,6 +644,7 @@ function Session({
               )}
               <button
                 className="account"
+                aria-current={view === "profile" ? "page" : undefined}
                 aria-label="Открыть профиль"
                 onClick={() => (view === "setup" ? setProfileOverlay(true) : go("profile"))}
               >
@@ -717,7 +716,7 @@ function Session({
               </section>
             )}
 
-            {view === "home" && <Home key={today} {...props} />}
+            {view === "home" && <Home key={today} {...props} hasSetupDraft={!!readSetupDraft(id)} />}
             {view === "plan" && <Plans {...props} />}
             {view === "club" && clubEnabled && <Club data={data} />}
             {view === "profile" && (
@@ -789,9 +788,7 @@ function Session({
                   patch({
                     approvals: [
                       a,
-                      ...data.approvals.filter(
-                        (x) => approvalRecordKey(x) !== approvalRecordKey(a),
-                      ),
+                      ...data.approvals.filter((x) => approvalRecordKey(x) !== approvalRecordKey(a)),
                     ],
                   })
                 }
@@ -803,6 +800,15 @@ function Session({
 
         {!isFocus && (
           <nav className="bottomNav" aria-label="Разделы">
+            <span
+              className="selection"
+              aria-hidden="true"
+              style={{
+                width: 100 / routes.length + "%",
+                transform: "translateX(" + Math.max(0, tabIndex) * 100 + "%)",
+                opacity: tabIndex < 0 ? 0 : 1,
+              }}
+            />
             {routes.map(([key, label, Icon]) => (
               <button
                 key={key}
@@ -870,17 +876,11 @@ function Session({
             Продолжить «{draft.title}»
           </button>
           {total(draft).sets > 0 && (
-            <button
-              className="secondary"
-              onClick={() => finishAndStartNext(conflictPlan.plan)}
-            >
+            <button className="secondary" onClick={() => finishAndStartNext(conflictPlan.plan)}>
               Сохранить текущую и начать новую
             </button>
           )}
-          <button
-            className="outline danger"
-            onClick={() => discardAndStartNext(conflictPlan.plan)}
-          >
+          <button className="outline danger" onClick={() => discardAndStartNext(conflictPlan.plan)}>
             Удалить черновик и начать новую
           </button>
         </Modal>
@@ -919,9 +919,7 @@ function Session({
               ) : ready.state === "pain" ? (
                 <>
                   <h3>Где сегодня дискомфорт?</h3>
-                  <small>
-                    Можно выбрать несколько областей. Отметки останутся только в этом окне.
-                  </small>
+                  <small>Можно выбрать несколько областей. Отметки останутся только в этом окне.</small>
                   <div className="row wrap">
                     {["Плечо", "Локоть", ...regions.slice(1), "Другая область"].map((area) => {
                       const selected = ready.areas ?? [],
