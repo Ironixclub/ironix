@@ -20,9 +20,15 @@ const areas: Partial<Record<string, Muscle>> = {
   hamstring: "ham",
 }
 
-type Props = { zoom?: boolean; selected: Muscle[]; secondary?: Muscle[]; toggle?: (m: Muscle) => void }
+type Props = {
+  zoom?: boolean
+  danger?: boolean
+  selected: Muscle[]
+  secondary?: Muscle[]
+  toggle?: (m: Muscle) => void
+}
 
-export function Body({ selected, secondary = [], toggle, zoom = false }: Props) {
+export function Body({ selected, secondary = [], toggle, zoom = false, danger = false }: Props) {
   const [side, selectSide] = useState<number>()
   return (
     <div className={"anatomy" + (side === undefined ? "" : " enlarged")}>
@@ -57,12 +63,14 @@ export function Body({ selected, secondary = [], toggle, zoom = false }: Props) 
                     key={slug}
                     fill={
                       !muscle
-                        ? "#363637"
+                        ? "#e5e5e5"
                         : active
-                          ? "#fff1d9"
+                          ? danger
+                            ? "#e7000b"
+                            : "#0a0a0a"
                           : secondary.includes(muscle)
-                            ? "#bfa98c"
-                            : "#57575e"
+                            ? "#737373"
+                            : "#d4d4d4"
                     }
                     role={select ? "button" : undefined}
                     tabIndex={select ? 0 : undefined}

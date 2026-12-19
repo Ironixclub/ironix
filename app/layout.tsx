@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   icons: { icon: "/favicon.svg", apple: "/brand/icon-180.png" },
 }
 export const viewport: Viewport = {
-  themeColor: "#09090a",
+  themeColor: "#f5f5f5",
   viewportFit: "cover",
   interactiveWidget: "resizes-content",
 }
