@@ -74,6 +74,7 @@ try {
   await page.getByRole("heading", { name: "Первая неделя", level: 1 }).waitFor()
   await page.getByRole("button", { name: /Сначала пройти замер весов/ }).click()
   await click("Всё хорошо")
+  await click("Начать сразу")
 
   const saved = await state()
   assert.equal(saved.data.settings.profile.regions, undefined)
@@ -125,6 +126,7 @@ try {
   await page.reload()
   await click("Повторные замеры")
   await click("Всё хорошо")
+  await click("Начать сразу")
   await click("Указать результат")
   await page.locator("#kg0").fill("18")
   await page.locator("#reps0").fill("10")

@@ -16,6 +16,7 @@ import {
   diagnoseConstraints,
   exampleWeek,
   formatChoice,
+  splitDays,
   formats,
   generate,
 } from "@/lib/program"
@@ -181,6 +182,7 @@ export function Setup({
   }
 
   const choice = formatChoice(p, data)
+  const split = splitDays(choice.style)
   const auto = !p.style || p.style === "auto"
   const fixes = diagnoseConstraints(p, data)
   const searchGear = (p.otherGear ?? "").trim().toLowerCase().replaceAll("ё", "е")
@@ -195,7 +197,7 @@ export function Setup({
   function edit(part: Partial<Profile>) {
     setDirty(true)
     change((prev) => {
-      const nextProfile = { ...prev, ...part }
+      const nextProfile = { ...prev, ...part, ...("style" in part ? { splitStart: undefined } : {}) }
       persistDraft(step, nextProfile, rawFields, true)
       return nextProfile
     })
@@ -503,8 +505,8 @@ export function Setup({
               ))}
               {p.goal === 5 && (
                 <small>
-                  Для снижения веса предложим умеренный объём с запасом сил. Изменение веса зависит и
-                  от питания, и от общей активности.
+                  Для снижения веса предложим умеренный объём с запасом сил. Изменение веса зависит и от
+                  питания, и от общей активности.
                 </small>
               )}
               <div className="noticeBox">
@@ -710,9 +712,8 @@ export function Setup({
             <>
               <div className="between wrap">
                 <small>
-                  Если ограничений нет, просто нажмите «Далее». Исключённые группы не появятся в
-                  плане и заменах как целевые. Упражнения, где они работают дополнительно, тоже
-                  убираются.
+                  Если ограничений нет, просто нажмите «Далее». Исключённые группы не появятся в плане и
+                  заменах как целевые. Упражнения, где они работают дополнительно, тоже убираются.
                 </small>
                 <button
                   type="button"
@@ -773,9 +774,7 @@ export function Setup({
                   {p.focus.length
                     ? "Приоритет: " + p.focus.map((m) => muscles[m]).join(", ")
                     : "Равномерно"}
-                  {p.avoid.length
-                    ? " · Исключено: " + p.avoid.map((m) => muscles[m]).join(", ")
-                    : ""}
+                  {p.avoid.length ? " · Исключено: " + p.avoid.map((m) => muscles[m]).join(", ") : ""}
                 </small>
               </div>
 
@@ -792,6 +791,48 @@ export function Setup({
                 </div>
               )}
 
+              {split.length > 1 && (
+                <div className="stack">
+                  <label>
+                    Последняя тренировка
+                    <select
+                      value={
+                        p.splitStart === undefined
+                          ? ""
+                          : (p.splitStart + split.length - 1) % split.length
+                      }
+                      onChange={(e) =>
+                        edit({
+                          splitStart:
+                            e.target.value === ""
+                              ? undefined
+                              : (Number(e.target.value) + 1) % split.length,
+                        })
+                      }
+                    >
+                      <option value="">Начинаю заново</option>
+                      {split.map((name, i) => (
+                        <option key={name} value={i}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Начать сплит с
+                    <select
+                      value={(p.splitStart ?? 0) % split.length}
+                      onChange={(e) => edit({ splitStart: Number(e.target.value) })}
+                    >
+                      {split.map((name, i) => (
+                        <option key={name} value={i}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              )}
               <div className="weekPreview">
                 {weekPreview.map((day) => (
                   <div className="previewDay" key={day.date}>
@@ -799,9 +840,7 @@ export function Setup({
                       <b>
                         {dateLabel(day.date, true)} · {day.title}
                       </b>
-                      <span className="badge">
-                        {day.ids.length ? day.minutes + " мин" : "Отдых"}
-                      </span>
+                      <span className="badge">{day.ids.length ? day.minutes + " мин" : "Отдых"}</span>
                     </div>
                     {day.ids.length ? (
                       <div className="stack" style={{ gap: 4 }}>
@@ -853,11 +892,7 @@ export function Setup({
           </button>
         ) : (
           <div className="stack" style={{ gap: 8 }}>
-            <button
-              type="button"
-              className="primary wizardNext"
-              onClick={() => finish("gradual")}
-            >
+            <button type="button" className="primary wizardNext" onClick={() => finish("gradual")}>
               Сохранить и открыть план
               <ChevronRight />
             </button>

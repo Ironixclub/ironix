@@ -49,7 +49,6 @@ export function SetCard({
       </div>
       {first ? (
         <div className="firstLift">
-          <h2>Укажи свой результат</h2>
           <small>Для первого замера подберите комфортный вес с запасом 2–3 повтора.</small>
         </div>
       ) : (
@@ -88,7 +87,7 @@ export function SetCard({
           return (
             <div className="stepperBox" key={field}>
               <label>
-                {kg ? "Вес, кг" : "Повторения"}
+                {kg ? (own ? "Доп. вес, кг" : "Вес, кг") : "Повторения"}
                 <input
                   aria-label={(kg ? weightLabel(m) : "Повторения") + " · " + caption}
                   ref={kg ? undefined : reps}

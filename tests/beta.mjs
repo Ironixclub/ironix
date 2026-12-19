@@ -51,10 +51,10 @@ try {
   assert.equal(await page.getByText("Пауза программы").count(), 0)
   await click("Попробовать без аккаунта")
 
-  // 2. Deliberate guest start: "Составить план" + "Свободная тренировка" + 3-tab bottom nav
+  // 2. Deliberate guest start: "Составить план" + "Свободная тренировка" + 2-tab bottom nav without Club
   await btn("Составить план").waitFor()
   await btn("Свободная тренировка").waitFor()
-  assert.equal(await page.locator(".bottomNav button").count(), 3)
+  assert.equal(await page.locator(".bottomNav button").count(), 2)
   assert.equal(await page.getByRole("button", { name: "Питание", exact: true }).count(), 0)
   assert.equal(await page.getByRole("button", { name: "Клуб", exact: true }).count(), 0)
 
@@ -69,7 +69,7 @@ try {
   await page.getByText("Гостевой режим").waitFor()
   assert.equal(await page.getByText("Атлет").count(), 0)
   assert.equal(await page.getByText("Пауза программы").count(), 0)
-  await click("Составить план")
+  await page.getByRole("dialog").getByRole("button",{name:"Составить план",exact:true}).click()
 
   // 3. Setup Wizard with inline validation, comma/dot decimals, priorities across goals, no-legs toggle, preview
   await click("Далее")
@@ -115,6 +115,7 @@ try {
   // 5. Start active workout — full focus (no bottom nav!), offline guide, gradual calibration, station creation
   await click("Начать тренировку")
   await click("Всё хорошо")
+  await click("Начать сразу")
   await page.locator(".coach").waitFor()
   assert.equal(await page.locator(".bottomNav").count(), 0)
 
@@ -199,6 +200,7 @@ try {
   await checkWidth(390, 844, "progress")
 
   // Check Plan screen with future day override & catalog
+  await click("Сводка")
   await click("План")
   await page.getByText("4 недели").first().waitFor()
   await click("Каталог")

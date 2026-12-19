@@ -100,6 +100,7 @@ try {
   // === Test B: Short workout path (first measurement explanation, skip, edit in rest, 1-tap set 2 without duplicates) ===
   await click("Начать тренировку")
   await click("Всё хорошо")
+  await click("Начать сразу")
   await page.getByText("подберите комфортный вес с запасом 2–3 повтора").waitFor()
   await btn("Пропустить замер").waitFor()
 

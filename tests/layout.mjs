@@ -24,13 +24,14 @@ try {
   const click = (name) => page.getByRole("button", { name, exact: true }).first().click()
   for (const width of [320, 390, 402, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 800 })
-    for (const label of ["План", "Прогресс", "Профиль", "Сегодня"]) {
+    for (const label of ["Тренировка", "Сводка", "План", "Сводка", "Прогресс", "Профиль", "Сводка"]) {
       await click(label === "Профиль" ? "Открыть профиль" : label)
       await page.waitForSelector("h1")
       assert.ok(
         await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
         `${label} overflow at ${width}`,
       )
+      if(label==="Профиль") await click("Закрыть")
       if (label === "План") {
         await click("Каталог")
         await page.getByLabel("Поиск", { exact: true }).fill("жим лежа")
@@ -51,6 +52,7 @@ try {
   await page.setViewportSize({ width: 1440, height: 900 })
   await click("Свободная тренировка")
   await click("Всё хорошо")
+  await click("Начать сразу")
   await click("Добавить упражнение")
   await page.getByLabel("Поиск", { exact: true }).fill("Сгибание рук с гантелями")
   await click("Добавить Сгибание рук с гантелями")
@@ -64,7 +66,7 @@ try {
   await click("Сохранить тренировку")
   await page.getByText("100 кг", { exact: true }).first().waitFor()
   assert.deepEqual(errors, [])
-  console.log("Navigation (3 tabs + avatar), catalog map, desktop queue and decimal entry passed across 10 widths")
+  console.log("Navigation (2 tabs + avatar), catalog map, desktop queue and decimal entry passed across 10 widths")
 } finally {
   await browser.close()
 }

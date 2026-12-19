@@ -19,6 +19,7 @@ function buildCompliantDays(data: Data, today: string): string[] {
 }
 
 export function Club({ data }: { data?: Data }) {
+  const [inviting, invite] = useState(false)
   const [state, setState] = useState<ClubState | null>(null)
   const [busy, setBusy] = useState(false)
   const [code, setCode] = useState("")
@@ -112,10 +113,20 @@ export function Club({ data }: { data?: Data }) {
   const myStreak = data ? streak(data, today) : 0
   const compliantDays = data ? buildCompliantDays(data, today) : []
 
+  if (state && !state.members.length && !state.invites.length && !inviting)
+    return (
+      <section className="friendsEmpty">
+        <Users size={58} />
+        <h2>Тренируйтесь вместе</h2>
+        <p>Создайте закрытое приглашение или введите код друга.</p>
+        <button className="primary" onClick={() => invite(true)}>
+          Пригласить друга
+        </button>
+      </section>
+    )
   return (
     <div className="stack narrow">
       <div>
-        <h1>Клуб</h1>
         <small className="row" style={{ gap: 6, marginTop: 4 }}>
           <LockKeyhole size={14} />
           Дневник, веса, упражнения и замеры никогда не видны другим участникам.
@@ -141,6 +152,7 @@ export function Club({ data }: { data?: Data }) {
               <button
                 type="button"
                 role="switch"
+                aria-label="Показывать друзьям имя и серию"
                 aria-checked={state.visible}
                 disabled={busy}
                 className="formatSwitch"
@@ -250,7 +262,9 @@ export function Club({ data }: { data?: Data }) {
                       <button
                         className="primary"
                         disabled={busy}
-                        onClick={() => act({ action: "accept", partnerId: m.id }, "Приглашение принято.")}
+                        onClick={() =>
+                          act({ action: "accept", partnerId: m.id }, "Приглашение принято.")
+                        }
                       >
                         Принять
                       </button>
@@ -266,7 +280,9 @@ export function Club({ data }: { data?: Data }) {
                     <button
                       className="link danger"
                       disabled={busy}
-                      onClick={() => act({ action: "block", partnerId: m.id }, "Пользователь заблокирован.")}
+                      onClick={() =>
+                        act({ action: "block", partnerId: m.id }, "Пользователь заблокирован.")
+                      }
                     >
                       <Ban size={14} />
                       Заблокировать

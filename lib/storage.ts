@@ -1,3 +1,4 @@
+import { catalog, bodyweight } from "./catalog"
 import type { MealRecord } from "./nutrition"
 import { snapshotSchema, validRecord } from "./validation"
 import { approvalRecordKey } from "./training"
@@ -164,6 +165,8 @@ export function setGuestChoice(on: boolean) {
 export function clearDeviceCache(id: string) {
   try {
     localStorage.removeItem(storageKey(id))
+    for (const key of ["tiles", "templates", "units"])
+      localStorage.removeItem(storageKey(id) + ":fitness-1:" + key)
     localStorage.removeItem(setupDraftKey(id))
     if (id === "guest") localStorage.removeItem(GUEST_CHOICE_KEY)
   } catch {
@@ -238,7 +241,8 @@ export async function sync(id: string, s: Store, get: () => Store) {
     }
     res = await postSync(id, refreshed.data.session.access_token, body)
   }
-  if (res.status === 401 || res.status === 403) throw new SyncError("auth", "Доступ к аккаунту отклонён")
+  if (res.status === 401 || res.status === 403)
+    throw new SyncError("auth", "Доступ к аккаунту отклонён")
   if (!res.ok) throw new SyncError("server", "Сервер синхронизации временно недоступен")
   const remote: EntryMap = await res.json().catch(() => {
     throw new SyncError("invalid", "Некорректный ответ сервера")
@@ -256,4 +260,60 @@ export async function sync(id: string, s: Store, get: () => Store) {
   for (const k of pending)
     remote[k] = k.startsWith("measurement:") ? { ...remote[k], ...latest[k] } : latest[k]
   return { ...current, data: parseEntries(remote), pending, synced: true }
+}
+
+// Device-only preferences have their own version and never enter the sync queue.
+export const defaultTiles = ["rings", "volume", "time", "history"] as const
+export const tileNames = {
+  rings: "За неделю",
+  volume: "Объём",
+  time: "Время",
+  history: "Занятия",
+  streak: "Серия",
+  sets: "Подходы",
+}
+export type Tile = keyof typeof tileNames
+const layoutSchema = z
+  .array(z.enum(Object.keys(tileNames) as Tile[]))
+  .refine((a) => new Set(a).size === a.length)
+export function readTiles(id: string): Tile[] {
+  return readLocal(id, "tiles", layoutSchema) ?? [...defaultTiles]
+}
+function readLocal<T>(id: string, key: string, schema: z.ZodType<T>) {
+  try {
+    const text = localStorage.getItem(storageKey(id) + ":fitness-1:" + key)
+    if (text) return schema.parse(JSON.parse(text))
+  } catch {
+    return undefined
+  }
+}
+export function saveLocal(id: string, key: "tiles" | "templates" | "units", value: unknown) {
+  localStorage.setItem(storageKey(id) + ":fitness-1:" + key, JSON.stringify(value))
+}
+export function readUnits(id: string) {
+  return readLocal(id, "units", z.enum(["kg", "t"])) ?? "kg"
+}
+
+const itemSchema = z
+  .object({
+    id: z.enum(catalog.map((e) => e.id)),
+    sets: z.number().int().min(1).max(12),
+    rest: z.number().int().min(0).max(900),
+    reps: z.number().int().min(1).max(999).optional(),
+    kg: z.number().min(0).max(1500).optional(),
+    stationId: z.string().optional(),
+  })
+  .refine((x) => x.kg !== 0 || bodyweight(x.id))
+export const templateSchema = z.object({
+  key: z.string(),
+  title: z.string().trim().min(1).max(60),
+  items: z
+    .array(itemSchema)
+    .min(1)
+    .refine((rows) => new Set(rows.map((r) => r.id)).size === rows.length),
+  date: z.iso.date().optional(),
+})
+export type Template = z.infer<typeof templateSchema>
+export function readTemplates(id: string) {
+  return readLocal(id, "templates", z.array(templateSchema)) ?? []
 }

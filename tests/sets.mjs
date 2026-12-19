@@ -35,6 +35,7 @@ async function restart() {
 async function begin() {
   await click("Начать тренировку")
   await click("Всё хорошо")
+  await click("Начать сразу")
   await page.locator(".coach").waitFor()
 }
 async function reset() {

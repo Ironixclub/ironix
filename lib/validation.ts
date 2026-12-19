@@ -7,9 +7,19 @@ import { approvalRecordKey, valid } from "./training"
 const exerciseId = z.enum(catalog.map((e) => e.id))
 const day = z.iso.date()
 const nonnegative = z.number().nonnegative()
-const loadModeSchema = z.enum(["total", "per_dumbbell", "per_side", "bodyweight_extra", "machine_stack"])
+const loadModeSchema = z.enum([
+  "total",
+  "per_dumbbell",
+  "per_side",
+  "bodyweight_extra",
+  "machine_stack",
+])
 const stationSchema = z.object({
-  id: z.string().regex(/^[a-zA-Z0-9-]+$/).min(1).max(40),
+  id: z
+    .string()
+    .regex(/^[a-zA-Z0-9-]+$/)
+    .min(1)
+    .max(40),
   exercise: exerciseId,
   label: z.string().trim().min(1).max(60),
   loadMode: loadModeSchema.optional(),
@@ -21,6 +31,7 @@ const planOverrideSchema = z.object({
 })
 const setSchema = z
   .object({
+    durationMs: nonnegative.optional(),
     slot: z.number().int().nonnegative().optional(),
     warmup: z.boolean().optional(),
     kg: z.string(),
@@ -53,6 +64,8 @@ export const workoutSchema = z.object({
     .optional(),
   resting: z.object({ id: exerciseId, index: z.number().int().nonnegative() }).optional(),
   started: nonnegative,
+  setOffset: nonnegative.optional(),
+  stopwatch: z.object({ offset: nonnegative.optional(), elapsed: nonnegative }).optional(),
   end: nonnegative.optional(),
   pausedAt: nonnegative.optional(),
   pausedMs: nonnegative.optional(),
@@ -76,7 +89,11 @@ export const workoutSchema = z.object({
       revised: z.boolean().optional(),
       kgStep: z.number().positive().max(100).optional(),
       perDumbbell: z.boolean().optional(),
-      stationId: z.string().regex(/^[a-zA-Z0-9-]+$/).max(40).optional(),
+      stationId: z
+        .string()
+        .regex(/^[a-zA-Z0-9-]+$/)
+        .max(40)
+        .optional(),
       stationLabel: z.string().max(60).optional(),
       loadMode: loadModeSchema.optional(),
       id: exerciseId,
@@ -128,7 +145,11 @@ const approval = z.object({
   workout: z.string(),
   exercise: exerciseId,
   kg: nonnegative,
-  stationId: z.string().regex(/^[a-zA-Z0-9-]+$/).max(40).optional(),
+  stationId: z
+    .string()
+    .regex(/^[a-zA-Z0-9-]+$/)
+    .max(40)
+    .optional(),
   loadMode: loadModeSchema.optional(),
 })
 export const snapshotSchema = z.object({

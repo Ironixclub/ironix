@@ -9,7 +9,7 @@
     "check": "tsc --noEmit",
     "test": "node --import tsx --test tests/*.test.ts",
     "lint": "eslint .",
-    "test:ui": "node tests/setup-regression.mjs && node tests/beta.mjs && node tests/calibration.mjs && node tests/flow.mjs && node tests/layout.mjs && node tests/experience.mjs && node tests/sets.mjs && node tests/night.mjs && node tests/diary.mjs",
+    "test:ui": "node tests/setup-regression.mjs && node tests/beta.mjs && node tests/calibration.mjs && node tests/flow.mjs && node tests/layout.mjs && node tests/experience.mjs && node tests/sets.mjs && node tests/night.mjs && node tests/diary.mjs && node tests/fitness.mjs",
     "brand": "node scripts/brand.mjs"
   },
   "dependencies": {

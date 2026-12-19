@@ -29,6 +29,7 @@ try {
     await caches.open("ironix-shell-3")
     await caches.open("ironix-shell-4")
     await caches.open("ironix-shell-5")
+    await caches.open("ironix-shell-7")
     await caches.open("other-app")
   })
   await page.goto(base)
@@ -45,6 +46,8 @@ try {
         !(await caches.has("ironix-shell-2")) &&
         !(await caches.has("ironix-shell-3")) &&
         !(await caches.has("ironix-shell-4")) &&
+        !(await caches.has("ironix-shell-7")) &&
+        !!(await caches.match("/fitness/exercises/bench.svg")) &&
         !!(await caches.match("/gear-machines.webp")) &&
         !!(await caches.match("/movement-detail.webp")) &&
         !!(await caches.match("/equipment-moves.webp")) &&
@@ -95,6 +98,7 @@ try {
   await contains("Привет, Ирина")
   await click("Начать тренировку")
   await click("Всё хорошо")
+  await click("Начать сразу")
   await snap("initial")
 
   for (const n of [1, 2, 3]) {
@@ -149,9 +153,11 @@ try {
   await field("Талия, см").fill("70")
   await click("Сохранить замеры")
 
+  await click("Сводка")
   await click("План")
   await click("Свободная")
   await click("Всё хорошо")
+  await click("Начать сразу")
   await click("Добавить упражнение")
   await field("Поиск").fill("Жим штанги лёжа")
   await click("Добавить Жим штанги лёжа")

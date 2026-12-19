@@ -5,8 +5,8 @@ export default function manifest(): MetadataRoute.Manifest {
     short_name: "IRONIX",
     start_url: "/",
     display: "standalone",
-    background_color: "#07080a",
-    theme_color: "#07080a",
+    background_color: "#000000",
+    theme_color: "#000000",
     icons: [192, 512].map((size) => ({
       src: "/brand/icon-" + size + ".png",
       sizes: size + "x" + size,

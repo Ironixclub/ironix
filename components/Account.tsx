@@ -1,6 +1,7 @@
 import { useState } from "react"
 import {
   ArrowLeft,
+  ChevronRight,
   Check,
   LogIn,
   LogOut,
@@ -14,13 +15,20 @@ import {
 } from "lucide-react"
 import { exercise, goals, levels } from "@/lib/catalog"
 import { streak } from "@/lib/program"
-import { hasConfiguredPlan, iso, weekDays, type Data, type Profile, type Station } from "@/lib/model"
+import {
+  profileSchema,
+  hasConfiguredPlan,
+  iso,
+  weekDays,
+  type Data,
+  type Profile,
+  type Station,
+} from "@/lib/model"
 import { energyEstimate } from "@/lib/energy"
 import { loadModeLabels } from "@/lib/training"
 import { cloud } from "@/lib/storage"
 import { Modal } from "./Shared"
 import type { Screen } from "./Home"
-import { Plate } from "./Plate"
 
 export function Welcome({
   cloudAvailable,
@@ -38,10 +46,10 @@ export function Welcome({
   return (
     <div className="welcomeEntry">
       <section className="welcomeCard">
-        <div className="welcomeArt">
-          <Plate />
+        <div className="welcomeArt" aria-hidden>
+          <img src="/fitness/exercises/press.svg" alt="" />
         </div>
-        <img className="logo" src="/brand/ironix-logo.svg" alt="IRONIX" />
+        <img className="logo" src="/brand/ironix-white.svg" alt="IRONIX" />
         <div className="stack" style={{ gap: 6 }}>
           <span className="kicker">Бесплатная бета</span>
           <h1>Дневник силовых тренировок</h1>
@@ -132,7 +140,7 @@ export function Auth({
           {backLabel}
         </button>
         <div className="stack" style={{ gap: 4 }}>
-          <span className="kicker">Личный аккаунт</span>
+          <img className="logo" src="/brand/ironix-white.svg" alt="IRONIX" />
           <h1>{signup ? "Создать аккаунт" : "Вход"}</h1>
         </div>
         {cloud ? (
@@ -335,6 +343,10 @@ export function Energy({ profile }: { profile: Profile }) {
 }
 
 export function ProfilePage({
+  friends,
+  changeProfile,
+  units,
+  changeUnits,
   data,
   email,
   go,
@@ -360,6 +372,10 @@ export function ProfilePage({
   unblock: (id: string) => void
   saveStations: (stations: Station[]) => void
   clearLocal: () => void
+  friends: boolean
+  units: "kg" | "t"
+  changeUnits: (v: "kg" | "t") => void
+  changeProfile: (p: Profile) => void
   inOverlay?: boolean
   onReturnToSetup?: () => void
 }) {
@@ -368,13 +384,143 @@ export function ProfilePage({
     p = s?.profile,
     paused = !!s?.pauses.some((a) => !a.to)
   const stations = s?.stations ?? []
+  const [section, open] = useState("")
+  const [field, input] = useState("")
+  const [issue, warn] = useState("")
   const [confirmClear, setConfirmClear] = useState(false)
   const [editingStation, setEditingStation] = useState<Station | null>(null)
   const [stationName, setStationName] = useState("")
 
   return (
     <div className={inOverlay ? "stack" : "profileGrid"}>
-      {!inOverlay && <h1>Профиль</h1>}
+      <img className="profileLogo" src="/brand/ironix-white.svg" alt="IRONIX" />
+      <div className="profileLinks">
+        {configured &&
+          p &&
+          (["name", "goal", "age", "height", "weight"] as const).map((key) => {
+            const name = {
+              name: "Имя",
+              goal: "Цель",
+              age: "Возраст",
+              height: "Рост",
+              weight: "Масса тела",
+            }[key]
+            return (
+              <button
+                key={key}
+                aria-label={name}
+                onClick={() => {
+                  input(String(p[key]))
+                  open(key)
+                  warn("")
+                }}
+              >
+                {name}
+                <span>
+                  {key === "goal" ? goals[p.goal] : p[key]}
+                  {key === "weight" ? " кг" : key === "height" ? " см" : ""}
+                </span>
+                <ChevronRight />
+              </button>
+            )
+          })}
+        <button onClick={() => open("units")}>
+          Единицы измерения<span>{units === "kg" ? "кг, см" : "кг, см · объём в т"}</span>
+          <ChevronRight />
+        </button>
+        <button onClick={() => open("privacy")}>
+          Конфиденциальность
+          <ChevronRight />
+        </button>
+      </div>
+      {section === "units" ? (
+        <Modal title="Единицы измерения" close={() => open("")}>
+          <p>Вес в килограммах, замеры в сантиметрах. Объём в сводке</p>
+          {(["kg", "t"] as const).map((v) => (
+            <button
+              className="option"
+              aria-pressed={units === v}
+              key={v}
+              onClick={() => {
+                changeUnits(v)
+                open("")
+              }}
+            >
+              {v === "kg" ? "Килограммы" : "Тонны"}
+              {v === units && <Check />}
+            </button>
+          ))}
+        </Modal>
+      ) : section === "privacy" ? (
+        <Modal title="Конфиденциальность" close={() => open("")}>
+          <p>
+            Вес, замеры и журнал доступны только вам. На общем устройстве очистите локальные данные
+            перед передачей браузера.
+          </p>
+          {friends ? (
+            <button className="secondary" onClick={() => go("club")}>
+              Видимость имени и серии
+            </button>
+          ) : (
+            <small>Доступ для друзей не подключён.</small>
+          )}
+        </Modal>
+      ) : (
+        section &&
+        p && (
+          <Modal
+            title={
+              (
+                {
+                  name: "Имя",
+                  goal: "Цель",
+                  age: "Возраст",
+                  height: "Рост, см",
+                  weight: "Масса тела, кг",
+                } as Record<string, string>
+              )[section]
+            }
+            close={() => open("")}
+          >
+            {section === "goal" ? (
+              goals.map((g, i) => (
+                <button
+                  key={g}
+                  className="option"
+                  aria-pressed={Number(field) === i}
+                  onClick={() => input(String(i))}
+                >
+                  {g}
+                  {Number(field) === i && <Check />}
+                </button>
+              ))
+            ) : (
+              <input
+                aria-label="Новое значение"
+                value={field}
+                maxLength={35}
+                inputMode={section === "name" ? "text" : "decimal"}
+                onChange={(e) => input(e.target.value)}
+              />
+            )}
+            {issue && <small role="alert">{issue}</small>}
+            <button
+              className="primary"
+              onClick={() => {
+                const result = profileSchema.safeParse({
+                  ...p,
+                  [section]: section === "name" ? field.trim() : Number(field.replace(",", ".")),
+                })
+                if (!result.success) return warn("Проверьте значение.")
+                changeProfile(result.data)
+                open("")
+              }}
+            >
+              Сохранить
+            </button>
+          </Modal>
+        )
+      )}
       <section className="panel content stack identity">
         <div className="row">
           <span className="avatar">
@@ -426,7 +572,11 @@ export function ProfilePage({
           onClick={() => (inOverlay && onReturnToSetup ? onReturnToSetup() : go("setup"))}
         >
           <Settings2 />
-          {inOverlay ? "Вернуться к настройке" : configured ? "Изменить программу" : "Составить план"}
+          {onReturnToSetup
+            ? "Вернуться к настройке"
+            : configured
+              ? "Изменить программу"
+              : "Составить план"}
         </button>
         {email ? (
           <button className="secondary" onClick={logout}>

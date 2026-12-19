@@ -48,9 +48,10 @@ try {
 
   // Verify offline mode during active workout keeps instructions fully working
   await context.setOffline(true)
-  await click("Сегодня")
+  await click("Сводка")
   await click("Свободная тренировка")
   await click("Всё хорошо")
+  await click("Начать сразу")
   await click("Добавить упражнение")
   await page.getByLabel("Поиск", { exact: true }).fill("Жим штанги лёжа")
   await click("Добавить Жим штанги лёжа")

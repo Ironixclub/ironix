@@ -1,14 +1,6 @@
 "use client"
-import { useEffect, useRef, useState, useCallback, useMemo } from "react"
-import {
-  CalendarDays,
-  ChartNoAxesCombined,
-  Flame,
-  House,
-  RefreshCw,
-  UserRound,
-  Users,
-} from "lucide-react"
+import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo } from "react"
+import { ChevronLeft, Flame, Plus, RefreshCw, UserRound } from "lucide-react"
 import {
   add,
   hasConfiguredPlan,
@@ -25,6 +17,10 @@ import {
   type Workout,
 } from "@/lib/model"
 import {
+  readTemplates,
+  readUnits,
+  saveLocal,
+  type Template,
   clearDeviceCache,
   clearSetupDraft,
   cloud,
@@ -61,13 +57,8 @@ import { Progress, Report } from "./Progress"
 import { Auth, ProfilePage, Welcome } from "./Account"
 import { Club } from "./Club"
 
-const baseRoutes = [
-  ["home", "Сегодня", House],
-  ["plan", "План", CalendarDays],
-  ["progress", "Прогресс", ChartNoAxesCombined],
-] as const
-
-const routes = clubEnabled ? ([...baseRoutes, ["club", "Клуб", Users]] as const) : baseRoutes
+import { Navigation, MiniPlayer, Countdown } from "./Navigation"
+import { Workouts, TemplateEditor, asPlan, planKey, resolveTemplate } from "./Workouts"
 
 type Identity = { id: string; email: string }
 type BootState =
@@ -138,7 +129,7 @@ export function App({ account = false }: { account?: boolean }) {
   if (boot.kind === "booting") {
     return (
       <div className="splash" aria-busy="true">
-        <img src="/brand/ironix-logo.svg" alt="IRONIX" />
+        <img src="/brand/ironix-white.svg" alt="IRONIX" />
       </div>
     )
   }
@@ -194,6 +185,33 @@ function Session({
     if (readSetupDraft(id)?.open) return "setup"
     return "home"
   })
+  const [templates, setTemplates] = useState(() => readTemplates(id))
+  const [units, setUnits] = useState(() => readUnits(id))
+  const [editorError, templateWarning] = useState("")
+  const [editor, editTemplate] = useState<Template>()
+  const [launch, countdown] = useState<{ plan?: Plan; light: boolean }>()
+  const [metric, showMetric] = useState<"time" | "volume">()
+  const positions = useRef<Partial<Record<Screen, number>>>({})
+  const header = useRef<HTMLElement>(null)
+  const [friends, enableFriends] = useState(false)
+  useEffect(() => {
+    const service = cloud
+    if (!clubEnabled || !service || guest) return
+    const controller = new AbortController()
+    void service.auth
+      .getSession()
+      .then(async ({ data }) => {
+        if (!data.session || controller.signal.aborted) return
+        const response = await fetch("/api/club", {
+          headers: { Authorization: "Bearer " + data.session.access_token },
+          signal: controller.signal,
+        })
+        if (response.ok && Array.isArray((await response.json()).members) && !controller.signal.aborted)
+          enableFriends(true)
+      })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [guest, id])
   const [profileOverlay, setProfileOverlay] = useState(false)
   const [ready, ask] = useState<{ plan?: Plan; areas?: string[]; state?: "tired" | "rest" | "pain" }>()
   const [conflictPlan, setConflictPlan] = useState<{ plan?: Plan } | null>(null)
@@ -241,6 +259,16 @@ function Session({
   }
 
   function go(s: Screen) {
+    if (s === "profile") {
+      setProfileOverlay(true)
+      return
+    }
+    if (s === screen) {
+      window.scrollTo(0, 0)
+      return
+    }
+    if (s !== "progress") showMetric(undefined)
+    positions.current[screen] = window.scrollY
     if (s === "setup") {
       const existing = readSetupDraft(id)
       if (existing && !existing.open) {
@@ -248,7 +276,23 @@ function Session({
       }
     }
     setScreen(s)
-    window.scrollTo(0, 0)
+  }
+  useLayoutEffect(() => {
+    window.scrollTo(0, launch ? 0 : (positions.current[screen] ?? 0))
+    const compact = () => header.current?.classList.toggle("compact", window.scrollY > 48)
+    compact()
+    window.addEventListener("scroll", compact, { passive: true })
+    return () => window.removeEventListener("scroll", compact)
+  }, [screen, launch])
+  function storeTemplates(next: Template[]) {
+    try {
+      saveLocal(id, "templates", next)
+      setTemplates(next)
+      templateWarning("")
+      editTemplate(undefined)
+    } catch {
+      templateWarning("Не удалось записать шаблон. Проверьте свободное место.")
+    }
   }
 
   useEffect(() => {
@@ -312,10 +356,21 @@ function Session({
   }, [guest, id, store.pending.length, commit])
 
   const profile = data.settings?.profile
-  const plans = useMemo(
+  const generated = useMemo(
     () => (configured && profile ? generate(profile, today, data) : []),
     [configured, data, profile, today],
   )
+
+  const plans = generated.map((p) => {
+    const template = resolveTemplate(templates, planKey(p), p.date)
+    return template && !data.history.some((w) => w.planned === p.date)
+      ? asPlan(template, data, today, p)
+      : p
+  })
+  function templateFor(plan: Plan) {
+    const original = generated.find((p) => p.date === plan.date)
+    if (original) return resolveTemplate(templates, planKey(original), plan.date)
+  }
 
   function start(plan?: Plan) {
     if (draft) {
@@ -327,8 +382,8 @@ function Session({
 
   function begin(plan?: Plan, light = false) {
     ask(undefined)
-    change({ draft: createWorkout(data, today, plan, light) })
-    go("active")
+    positions.current[screen] = window.scrollY
+    countdown({ plan, light })
   }
 
   function report(w: Workout) {
@@ -406,8 +461,17 @@ function Session({
     const settings = data.settings,
       blocked = settings?.blocked ?? []
     const pain = w?.items.filter((m) => m.pain && !blocked.includes(m.id)).map((m) => m.id)
-    if (settings && pain?.length)
-      change({ draft: w, data: { ...data, settings: { ...settings, blocked: [...blocked, ...pain] } } })
+    if (pain?.length)
+      change({
+        draft: w,
+        data: {
+          ...data,
+          settings: {
+            ...(settings ?? { profile: starter(today), archive: [], pauses: [] }),
+            blocked: [...blocked, ...pain],
+          },
+        },
+      })
     else change({ draft: w })
   }
 
@@ -499,6 +563,9 @@ function Session({
 
   function clearLocal() {
     clearDeviceCache(id)
+    setProfileOverlay(false)
+    setTemplates([])
+    setUnits("kg")
     if (guest) {
       onResetToWelcome()
     } else {
@@ -524,6 +591,14 @@ function Session({
           : "Сохранено в аккаунте"
 
   const props = {
+    owner: id,
+    units,
+    templateFor,
+    editTemplate,
+    openMetric: (value: "volume" | "time") => {
+      showMetric(value)
+      go("progress")
+    },
     data,
     today,
     plans,
@@ -550,114 +625,89 @@ function Session({
     ? "loading"
     : screen === "active" && !draft
       ? "home"
-      : screen === "club" && !clubEnabled
+      : screen === "club" && !friends
         ? "home"
         : screen
 
   const isFocus = view === "active" || view === "setup" || view === "auth" || view === "loading"
   const w = data.history.find((x) => x.id === result)
-  const navActive = (key: string) => key === view || (view === "report" && key === "progress")
-  const tabIndex = routes.findIndex(([key]) => navActive(key))
   const realStreak = configured ? streak(data, today) : 0
 
   if (view === "auth") {
     return <Auth back={() => go("home")} backLabel="В локальный режим" initialMode="signin" />
   }
 
+  if (launch)
+    return (
+      <Countdown
+        title={launch.plan?.title ?? "Свободная тренировка"}
+        cancel={() => countdown(undefined)}
+        complete={() => {
+          countdown(undefined)
+          if (current.current.draft) {
+            setConflictPlan({ plan: launch.plan })
+            return
+          }
+          change({ draft: createWorkout(current.current.data, today, launch.plan, launch.light) })
+          positions.current.active = 0
+          setScreen("active")
+        }}
+      />
+    )
   return (
-    <div className={isFocus ? "appFrame focusMode" : "appFrame"}>
-      {!isFocus && (
-        <aside className="sideNav" aria-label="Боковая навигация">
-          <div className="sideBrand">
-            <button onClick={() => go("home")} aria-label="IRONIX — на главную">
-              <img className="logo" src="/brand/ironix-logo.svg" alt="IRONIX" />
-            </button>
-          </div>
-          {routes.map(([key, label, Icon]) => (
-            <button
-              key={key}
-              data-route={key}
-              aria-current={navActive(key) ? "page" : undefined}
-              className={"navItem " + (navActive(key) ? "chosen" : "")}
-              onClick={() => go(key)}
-            >
-              <Icon />
-              <span>{label}</span>
-            </button>
-          ))}
-          <div className="sideFooter stack" style={{ gap: 6 }}>
-            <button
-              className={"navItem " + (view === "profile" ? "chosen" : "")}
-              aria-label="Открыть профиль"
-              onClick={() => go("profile")}
-            >
-              <span
-                className={view === "profile" ? "avatar light" : "avatar"}
-                style={{ width: 28, height: 28, fontSize: 12 }}
-              >
-                {configured && profile?.name ? profile.name[0].toUpperCase() : <UserRound size={15} />}
-              </span>
-              <span
-                className="grow"
-                style={{
-                  textAlign: "left",
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  whiteSpace: "nowrap",
-                }}
-              >
-                {configured && profile?.name ? profile.name : guest ? "Гость" : "Профиль"}
-              </span>
-            </button>
-            <small style={{ paddingInline: 12 }}>{statusLabel}</small>
-          </div>
-        </aside>
-      )}
-
+    <div className={(isFocus ? "appFrame focusMode" : "appFrame") + (draft ? " hasDraft" : "")}>
       <div>
-        <header
-          className={view === "active" ? "sessionHeader" : isFocus ? "simpleHeader" : "appHeader"}
-        >
-          <div className="shell top">
-            <button
-              onClick={() => {
-                if (view === "setup") {
-                  const existing = readSetupDraft(id)
-                  if (existing) saveSetupDraft(id, { ...existing, open: false, updatedAt: Date.now() })
-                }
-                go("home")
-              }}
-              aria-label="IRONIX — на главную"
-            >
-              <img className="logo" src="/brand/ironix-logo.svg" alt="IRONIX" />
-            </button>
-            <div className="headerActions">
-              {configured && view === "home" && (
+        {view !== "active" && (
+          <header ref={header} className={isFocus ? "simpleHeader" : "appHeader"}>
+            <div className="shell top">
+              {view === "setup" ? (
+                <img className="logo" src="/brand/ironix-white.svg" alt="IRONIX" />
+              ) : view === "home" || view === "workouts" || view === "club" ? (
+                <h1>{view === "home" ? "Сводка" : view === "workouts" ? "Тренировка" : "Друзья"}</h1>
+              ) : (
                 <button
-                  className="chain"
-                  onClick={() => go("progress")}
-                  aria-label={"Серия тренировок · " + realStreak}
+                  className="circle"
+                  onClick={() => {
+                    go(view === "report" ? origin : view === "plan" ? "workouts" : "home")
+                  }}
+                  aria-label="IRONIX — на главную"
                 >
-                  <Flame />
-                  {realStreak}
+                  <ChevronLeft />
                 </button>
               )}
-              <button
-                className="account"
-                aria-current={view === "profile" ? "page" : undefined}
-                aria-label="Открыть профиль"
-                onClick={() => (view === "setup" ? setProfileOverlay(true) : go("profile"))}
-              >
-                <span className="avatar">
-                  {configured && profile?.name ? profile.name[0].toUpperCase() : <UserRound />}
-                </span>
-                <span className="accountName">
-                  {configured && profile?.name ? profile.name : guest ? "Гость" : "Профиль"}
-                </span>
-              </button>
+              <div className="headerActions">
+                {configured && view === "home" && (
+                  <button
+                    className="chain"
+                    onClick={() => go("progress")}
+                    aria-label={"Серия тренировок · " + realStreak}
+                  >
+                    <Flame fill="currentColor" />
+                    {realStreak}
+                  </button>
+                )}
+                {view === "workouts" && (
+                  <button
+                    className="circle"
+                    aria-label="Создать тренировку"
+                    onClick={() => editTemplate({ key: "", title: "", items: [] })}
+                  >
+                    <Plus />
+                  </button>
+                )}
+                <button
+                  className="account"
+                  aria-label="Открыть профиль"
+                  onClick={() => setProfileOverlay(true)}
+                >
+                  <span className="avatar">
+                    {configured && profile?.name ? profile.name[0].toUpperCase() : <UserRound />}
+                  </span>
+                </button>
+              </div>
             </div>
-          </div>
-        </header>
+          </header>
+        )}
 
         <main className={view === "active" ? "shell activeMain" : "shell"}>
           {error && (
@@ -717,31 +767,9 @@ function Session({
             )}
 
             {view === "home" && <Home key={today} {...props} hasSetupDraft={!!readSetupDraft(id)} />}
+            {view === "workouts" && <Workouts {...props} plans={generated} templates={templates} />}
             {view === "plan" && <Plans {...props} />}
             {view === "club" && clubEnabled && <Club data={data} />}
-            {view === "profile" && (
-              <ProfilePage
-                data={data}
-                email={email}
-                go={go}
-                pause={pauseProgram}
-                logout={logout}
-                status={statusLabel}
-                syncState={syncState}
-                retrySync={retrySync}
-                saveStations={saveStations}
-                clearLocal={clearLocal}
-                unblock={(blockedId) => {
-                  if (data.settings)
-                    patch({
-                      settings: {
-                        ...data.settings,
-                        blocked: data.settings.blocked?.filter((x) => x !== blockedId),
-                      },
-                    })
-                }}
-              />
-            )}
             {view === "setup" && (
               <Setup
                 userId={id}
@@ -749,7 +777,10 @@ function Session({
                 profile={configured ? profile : undefined}
                 today={today}
                 save={setup}
-                cancel={() => go(configured ? "home" : "profile")}
+                cancel={() => {
+                  go("home")
+                  if (!configured) setProfileOverlay(true)
+                }}
               />
             )}
             {view === "active" && draft && (
@@ -764,6 +795,7 @@ function Session({
             )}
             {view === "progress" && (
               <Progress
+                metric={metric}
                 {...props}
                 measure={(m) =>
                   patch({
@@ -799,44 +831,46 @@ function Session({
         </main>
 
         {!isFocus && (
-          <nav className="bottomNav" aria-label="Разделы">
-            <span
-              className="selection"
-              aria-hidden="true"
-              style={{
-                width: 100 / routes.length + "%",
-                transform: "translateX(" + Math.max(0, tabIndex) * 100 + "%)",
-                opacity: tabIndex < 0 ? 0 : 1,
-              }}
-            />
-            {routes.map(([key, label, Icon]) => (
-              <button
-                key={key}
-                data-route={key}
-                aria-current={navActive(key) ? "page" : undefined}
-                className={navActive(key) ? "chosen" : ""}
-                onClick={() => go(key)}
-              >
-                <Icon />
-                <span>{label}</span>
-              </button>
-            ))}
-          </nav>
+          <>
+            {draft && <MiniPlayer draft={draft} resume={() => go("active")} />}
+            <Navigation view={view} friends={friends} go={go} />
+          </>
         )}
       </div>
 
-      {profileOverlay && view === "setup" && (
+      {editor && (
+        <TemplateEditor
+          initial={editor}
+          errorMessage={editorError}
+          today={today}
+          data={data}
+          close={() => {
+            editTemplate(undefined)
+            templateWarning("")
+          }}
+          remove={() => storeTemplates(templates.filter((t) => t.key !== editor.key))}
+          commit={(t) =>
+            storeTemplates([
+              t,
+              ...templates.filter(
+                (x) => (!x.date || x.date >= today) && (x.key !== t.key || (!!t.date && !x.date)),
+              ),
+            ])
+          }
+        />
+      )}
+      {profileOverlay && (
         <Modal title="Профиль" close={() => setProfileOverlay(false)}>
           <ProfilePage
             data={data}
             email={email}
             go={(target) => {
               setProfileOverlay(false)
-              if (target !== "setup") {
+              if (view === "setup" && target !== "setup") {
                 const existing = readSetupDraft(id)
                 if (existing) saveSetupDraft(id, { ...existing, open: false, updatedAt: Date.now() })
-                go(target)
               }
+              go(target)
             }}
             pause={pauseProgram}
             logout={logout}
@@ -846,7 +880,26 @@ function Session({
             saveStations={saveStations}
             clearLocal={clearLocal}
             inOverlay
-            onReturnToSetup={() => setProfileOverlay(false)}
+            onReturnToSetup={view === "setup" ? () => setProfileOverlay(false) : undefined}
+            units={units}
+            friends={friends}
+            changeUnits={(v) => {
+              try {
+                saveLocal(id, "units", v)
+                setUnits(v)
+              } catch {
+                warn("Не удалось сохранить единицы измерения.")
+              }
+            }}
+            changeProfile={(p) => {
+              if (data.settings)
+                patch({
+                  settings: { ...data.settings, profile: p },
+                  ...(p.weight !== profile?.weight
+                    ? { measurements: measure({ date: today, weight: p.weight }) }
+                    : {}),
+                })
+            }}
             unblock={(blockedId) => {
               if (data.settings)
                 patch({

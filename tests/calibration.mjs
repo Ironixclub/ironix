@@ -51,6 +51,7 @@ try {
   // Choose optional dedicated calibration route
   await page.getByRole("button", { name: /Сначала пройти замер весов/ }).click()
   await click("Всё хорошо")
+  await click("Начать сразу")
   await click("Указать результат")
   const kg = field("Вес одной гантели, кг · Подход 1"),
     reps = field("Повторения · Подход 1")
@@ -142,6 +143,7 @@ try {
   await page.reload()
   await click("Начать тренировку")
   await click("Всё хорошо")
+  await click("Начать сразу")
   await contains("Прошлый раз — 15 кг × 8")
   await click("Записать · 15 кг × 8")
   await click("Пропустить отдых")
@@ -151,7 +153,7 @@ try {
   await contains("240 кг")
   await click("Готово")
   await page.reload()
-  await button("Открыть итоги").waitFor()
+  await button("Посмотреть итог").waitFor()
   await page.locator(".nextSession").waitFor()
   const completed = await state()
   assert.equal(completed.data.history.length, 2)

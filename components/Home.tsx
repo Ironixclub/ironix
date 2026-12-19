@@ -1,23 +1,19 @@
-import { Plate } from "./Plate"
+import type { Template } from "@/lib/storage"
+import { Summary } from "./Summary"
+import { Glyphs } from "./Workouts"
 import { useLayoutEffect, useRef, useState } from "react"
 import {
   ArrowDown,
-  ArrowUp,
-  ArrowUpRight,
-  BookOpen,
   CalendarDays,
+  ArrowUp,
+  BookOpen,
   ChevronRight,
-  Clock3,
-  Dumbbell,
-  Flame,
-  Layers3,
   Pause,
   Play,
   Plus,
   RotateCcw,
   Settings2,
   Trash2,
-  Weight,
 } from "lucide-react"
 import {
   add,
@@ -25,7 +21,6 @@ import {
   dateLabel,
   weekDays,
   weekday,
-  monday,
   starter,
   type Data,
   type Plan,
@@ -33,13 +28,14 @@ import {
   type Station,
   type Workout,
 } from "@/lib/model"
-import { calibration, generate, isPaused, streak } from "@/lib/program"
-import { exercise, goals, muscles, type Muscle } from "@/lib/catalog"
-import { defaultLoadMode, elapsedWorkoutMs, last, loadModeLabels, totals, total } from "@/lib/training"
-import { Details, ExRow, Library, Modal, VolumeInfo, alternatives } from "./Shared"
+import { calibration, generate, isPaused } from "@/lib/program"
+import { exercise, goals } from "@/lib/catalog"
+import { defaultLoadMode, last, loadModeLabels } from "@/lib/training"
+import { Details, ExRow, Library, Modal, alternatives } from "./Shared"
 
 export type Screen =
   | "home"
+  | "workouts"
   | "nutrition"
   | "plan"
   | "library"
@@ -66,16 +62,6 @@ export type HomeProps = {
   pauseProgram: () => void
   saveStations: (stations: Station[], defaultStations?: Record<string, string>) => void
   savePlanOverride: (date: string, override?: PlanOverride) => void
-}
-
-const unique = <T,>(arr: T[]) => Array.from(new Set(arr))
-function groupNames(groups: Muscle[]) {
-  const names = unique(
-    groups.map((g) =>
-      ["biceps", "triceps", "forearm"].includes(g) ? "Руки" : g === "ham" ? "Бицепс бедра" : muscles[g],
-    ),
-  )
-  return names.slice(0, 4).join(" · ") + (names.length > 4 ? " +" + (names.length - 4) : "")
 }
 
 function DemoPreviewModal({
@@ -135,462 +121,104 @@ function DemoPreviewModal({
   )
 }
 
-function WeekSummary({ data, today, go }: Pick<HomeProps, "data" | "today" | "go">) {
-  const workouts = data.history.filter((w) => w.date >= monday(today) && w.date <= today)
-  const sum = totals(workouts)
-  const goal = data.settings!.profile.days.length,
-    n = workouts.length,
-    chain = streak(data, today)
-  return (
-    <section className="panel content">
-      <div className="between">
-        <div>
-          <small>Привет, {data.settings!.profile.name}</small>
-          <h2>Эта неделя</h2>
-        </div>
-        <button className="circle small" aria-label="Открыть прогресс" onClick={() => go("progress")}>
-          <ArrowUpRight />
-        </button>
-      </div>
-      <div className="weekcore">
-        <div className="weekRing">
-          <svg viewBox="0 0 124 124">
-            <circle cx="62" cy="62" r="55" stroke="var(--ix-edge)" />
-            <circle
-              cx="62"
-              cy="62"
-              r="55"
-              stroke="var(--ti)"
-              pathLength="100"
-              strokeDasharray={Math.min(100, (n / Math.max(1, goal)) * 100) + " 100"}
-              strokeLinecap={n ? "round" : "butt"}
-            />
-          </svg>
-          <div>
-            <b>
-              {n}
-              <span> / {goal}</span>
-            </b>
-            <small>занятий</small>
-          </div>
-        </div>
-        <div className="metrics">
-          <div>
-            <Clock3 size={16} />
-            <span>Время</span>
-            <b>{Math.round(sum.ms / 60000)} мин</b>
-          </div>
-          <div>
-            <Weight size={16} />
-            <span>
-              Объём
-              <VolumeInfo />
-            </span>
-            <b>{+sum.volume.toFixed(1)} кг</b>
-          </div>
-          <div>
-            <Layers3 size={16} />
-            <span>Подходы</span>
-            <b>{sum.sets}</b>
-          </div>
-        </div>
-      </div>
-      <button className="streak" onClick={() => go("progress")}>
-        <span className="fire">
-          <Flame size={17} />
-        </span>
-        <span className="grow">
-          <b>Серия по плану</b>
-          <small>
-            {isPaused(data.settings, today)
-              ? "На паузе — серия сохраняется"
-              : "Только плановые занятия подряд"}
-          </small>
-        </span>
-        <strong>{chain}</strong>
-        <ChevronRight size={17} />
-      </button>
-    </section>
-  )
-}
-
-export function Home(props: HomeProps & { hasSetupDraft: boolean }) {
-  const {
-    configured,
-    draft,
-    data,
-    today,
-    plans,
-    go,
-    start,
-    report,
-    review,
-    postpone,
-    skipCalibration,
-  } = props
-  const [detail, show] = useState("")
-  const [showDemo, setShowDemo] = useState(false)
-
-  // Unconfigured user (no fake profile, no fake schedule, no fake pause!)
-  if (!configured) {
-    return (
-      <div className="stack">
-        <div className="todayGrid">
-          {draft ? (
-            <article className="hero">
-              <div className="heroArt">
-                <Plate />
-              </div>
-              <div className="date">{dateLabel(today, true)}</div>
-              <span className="kicker">
-                <i />
-                {draft.pausedAt ? "Занятие на паузе" : "Идёт тренировка"}
-              </span>
-              <div className="heroTitle">
-                <h1>{draft.title}</h1>
-                <p>
-                  {countExercises(draft.items.length)} · записано подходов: {total(draft).sets}
-                </p>
-              </div>
-              <div className="heroActions">
-                <button className="primary" onClick={() => go("active")}>
-                  <Play fill="currentColor" />
-                  Продолжить тренировку
-                </button>
-                <button className="secondary" onClick={() => go("setup")}>
-                  {props.hasSetupDraft ? "Продолжить настройку" : "Составить план"}
-                </button>
-              </div>
-            </article>
-          ) : (
-            <article className="hero">
-              <div className="heroArt">
-                <Plate />
-              </div>
-              <div className="date">{dateLabel(today, true)}</div>
-              <div className="heroTitle">
-                <h1>Сегодня</h1>
-                <p>Составьте план на 4 недели или начните без программы.</p>
-              </div>
-              <div className="heroActions">
-                <button className="primary" onClick={() => go("setup")}>
-                  <Settings2 />
-                  {props.hasSetupDraft ? "Продолжить настройку" : "Составить план"}
-                </button>
-                <button className="secondary" onClick={() => start()}>
-                  <Plus />
-                  Свободная тренировка
-                </button>
-              </div>
-              <button className="link self-start" onClick={() => setShowDemo(true)}>
-                Посмотреть пример плана
-                <ChevronRight size={15} />
-              </button>
-            </article>
-          )}
-
-          <section className="introList stack">
-            <h2>Как это работает</h2>
-            {[
-              "Настройка под ваш ритм и зал",
-              "Постепенный подбор весов без максимума",
-              "Личный план на 4 недели и прогресс",
-            ].map((text, i) => (
-              <div className="introStep" key={text}>
-                <span>0{i + 1}</span>
-                <span>{text}</span>
-              </div>
-            ))}
-          </section>
-        </div>
-
-        {showDemo && (
-          <DemoPreviewModal today={today} close={() => setShowDemo(false)} setup={() => go("setup")} />
-        )}
-      </div>
-    )
-  }
-
-  const p = data.settings!.profile
-  const paused = isPaused(data.settings, today)
-  const resting = !!data.settings?.restDays?.includes(today)
-  const todayPlan = paused ? undefined : plans.find((s) => s.date === today)
-  const available = !!(todayPlan && todayPlan.ids.length > 0)
-  const done = data.history.find((w) => w.planned === today)
-  const anyToday = data.history.find((w) => w.date === today)
-  const upcoming = plans.at(-1)?.date ?? today
-  const next = [...plans, ...generate(p, add(upcoming, 28), data)].find(
+export function Home(props: Parameters<typeof Summary>[0] & { hasSetupDraft: boolean }) {
+  const { configured, draft, data, today, go, start, review, postpone, skipCalibration, plans } = props
+  const [demo, setDemo] = useState(false)
+  const calibrationPlan =
+    configured && data.settings?.needsCalibration && !draft
+      ? calibration(data.settings.profile, today, data)
+      : undefined
+  const next = plans.find(
     (x) =>
       x.date > today &&
-      x.ids.length > 0 &&
+      x.ids.length &&
       !isPaused(data.settings, x.date) &&
       !data.history.some((w) => w.planned === x.date),
   )
-
-  const calibrationPlan =
-    data.settings?.needsCalibration && !draft ? calibration(p, today, data) : undefined
-
-  const heroIds = draft
-    ? draft.items.map((m) => m.id)
-    : done
-      ? done.items.map((m) => m.id)
-      : available
-        ? todayPlan!.ids
-        : (next?.ids ?? [])
-
-  const mainMuscles = unique(heroIds.map((id) => exercise(id).main))
-
   return (
-    <div className="stack">
-      <div className="todayGrid">
-        {/* Strict top-to-bottom priority: 1) Active draft, 2) Today's planned workout, 3) Done / Paused / Rest + Next */}
-        <article className="hero">
-          <div className="heroArt">
-            <Plate />
-          </div>
-          <div className="date">{dateLabel(today, true)}</div>
-          {draft ? (
-            <>
-              <span className="kicker">{draft.pausedAt ? "Занятие на паузе" : "Идёт тренировка"}</span>
-              <div className="heroTitle">
-                <h1>{draft.title}</h1>
-                <p>{mainMuscles.length ? groupNames(mainMuscles) : "Добавьте первое упражнение"}</p>
-              </div>
-              <div className="facts">
-                <span>
-                  <Dumbbell size={16} />
-                  {countExercises(draft.items.length)}
-                </span>
-                <i />
-                <span>
-                  <Clock3 />
-                  {Math.floor(elapsedWorkoutMs(draft) / 60000)} мин
-                </span>
-                <span>Готово подходов · {total(draft).sets}</span>
-              </div>
-              <div className="heroActions">
-                <button className="primary" onClick={() => go("active")}>
-                  <Play fill="currentColor" />
-                  Продолжить тренировку
-                </button>
-              </div>
-              {draft.items.length > 0 && (
-                <div className="miniQueue">
-                  <h2>Упражнения</h2>
-                  <div className="exerciseList">
-                    {draft.items.map((m) => (
-                      <ExRow
-                        key={m.id + (m.stationId ?? "")}
-                        id={m.id}
-                        stationLabel={m.stationLabel}
-                        target={m.target}
-                        note={
-                          m.sets.filter((s) => s.done).length +
-                          " из " +
-                          m.sets.length +
-                          " подх. · " +
-                          m.target.low +
-                          "–" +
-                          m.target.high +
-                          " повт."
-                        }
-                        click={() => show(m.id)}
-                      />
-                    ))}
-                  </div>
-                </div>
-              )}
-            </>
-          ) : done ? (
-            <>
-              <span className="kicker">
-                <i />
-                Завершено сегодня
-              </span>
-              <div className="heroTitle">
-                <h1>{done.title}</h1>
-                <p>
-                  Подходов: {total(done).sets} · объём: {total(done).volume.toLocaleString("ru-RU")} кг
-                </p>
-              </div>
-              <div className="heroActions">
-                <button className="primary" onClick={() => report(done)}>
-                  Открыть итоги
-                  <ArrowUpRight />
-                </button>
-                <button className="secondary" onClick={() => start()}>
-                  Свободная тренировка
-                </button>
-              </div>
-              {next && (
-                <button className="nextSession" onClick={() => go("plan")}>
-                  <span>
-                    <small>Далее · {dateLabel(next.date, true)}</small>
-                    <b>
-                      {next.title} · {next.minutes} мин
-                    </b>
-                  </span>
-                  <ChevronRight size={17} />
-                </button>
-              )}
-            </>
-          ) : available ? (
-            <>
-              <div className="heroTitle">
-                <h1>{todayPlan!.title}</h1>
-              </div>
-              <div className="facts">
-                <span>
-                  <Clock3 size={16} />≈ {todayPlan!.minutes} мин
-                </span>
-                <i />
-                <span>
-                  <Dumbbell size={16} />
-                  {countExercises(todayPlan!.ids.length)}
-                </span>
-              </div>
-              <p className="muscleLine">{groupNames(mainMuscles)}</p>
-              {todayPlan!.reason && <small>{todayPlan!.reason}</small>}
-              <div className="heroActions">
-                <button className="primary" onClick={() => start(todayPlan)}>
-                  <Play fill="currentColor" />
-                  Начать тренировку
-                </button>
-              </div>
-              <div className="miniQueue">
-                <div className="between">
-                  <h2>Упражнения</h2>
-                  <button className="link" onClick={() => go("plan")}>
-                    К плану <ChevronRight />
-                  </button>
-                </div>
-                <div className="exerciseList">
-                  {todayPlan!.ids.map((id) => {
-                    const stId =
-                      data.settings?.planOverrides?.[today]?.stations?.[id] ??
-                      data.settings?.defaultStations?.[id]
-                    const st = stId ? data.settings?.stations?.find((s) => s.id === stId) : undefined
-                    return (
-                      <ExRow
-                        key={id}
-                        id={id}
-                        stationLabel={st?.label}
-                        target={todayPlan!.target}
-                        click={() => show(id)}
-                      />
-                    )
-                  })}
-                </div>
-              </div>
-              <button className="secondary" onClick={() => start()}>
-                <Plus />
-                Свободная тренировка
-              </button>
-            </>
-          ) : (
-            <>
-              <span className="kicker">
-                <i />
-                {paused && !resting ? "Программа на паузе" : "День отдыха"}
-              </span>
-              <div className="heroTitle">
-                <h1>{paused && !resting ? "Пауза программы" : "Восстановление"}</h1>
-                <p>
-                  {paused && !resting
-                    ? "Серия сохраняется. Когда будете готовы, возобновите программу в настройках плана."
-                    : "Отдых входит в план и не прерывает серию."}
-                </p>
-              </div>
-              <div className="heroActions">
-                {paused && !resting ? (
-                  <button className="primary" onClick={() => go("plan")}>
-                    Настройки плана
-                  </button>
-                ) : (
-                  <button className="primary" onClick={() => go("plan")}>
-                    <CalendarDays />
-                    Открыть план
-                  </button>
-                )}
-                <button className="secondary" onClick={() => start()}>
-                  Свободная тренировка
-                </button>
-              </div>
-              {anyToday && (
-                <button className="link self-start" onClick={() => report(anyToday)}>
-                  Итог · {anyToday.title}
-                </button>
-              )}
-              {next && (
-                <button className="nextSession" onClick={() => go("plan")}>
-                  <span>
-                    <small>Следующее занятие · {dateLabel(next.date, true)}</small>
-                    <b>
-                      {next.title} · {next.minutes} мин · {countExercises(next.ids.length)}
-                    </b>
-                  </span>
-                  <ChevronRight size={17} />
-                </button>
-              )}
-            </>
-          )}
+    <Summary {...props}>
+      {!configured && !draft && data.history.length === 0 && (
+        <article className="trainingCard">
+          <Glyphs ids={[]} />
+          <strong>С чего начать?</strong>
+          <small>Настройте план на четыре недели или выберите упражнения в зале.</small>
+          <button className="primary" onClick={() => go("setup")}>
+            {props.hasSetupDraft ? "Продолжить настройку" : "Составить план"}
+          </button>
+          <button className="secondary" onClick={() => start()}>
+            Свободная тренировка
+          </button>
+          <button className="link" onClick={() => setDemo(true)}>
+            Посмотреть пример плана
+          </button>
         </article>
-
-        <div className="stack">
-          <WeekSummary {...props} />
-          {calibrationPlan && calibrationPlan.ids.length > 0 && (
-            <section className="panel content between wrap">
-              <div className="stack" style={{ gap: 4 }}>
-                <span className="kicker">По желанию</span>
-                <b>Доступен отдельный замер весов</b>
-                <small>
-                  Можно пройти замер сейчас ({countExercises(calibrationPlan.ids.length)}) или вводить
-                  веса постепенно в плановых занятиях.
-                </small>
-              </div>
-              <div className="row wrap">
-                <button className="secondary" onClick={() => start(calibrationPlan)}>
-                  Начать замер
-                </button>
-                <button className="link" onClick={skipCalibration}>
-                  Пропустить
-                </button>
-              </div>
-            </section>
-          )}
-
-          {review && review.ids.length > 0 && (
-            <section className="panel content stack">
-              <h2>Сверить рабочие веса?</h2>
-              <small>
-                Прошло четыре недели. Можно добровольно повторить замеры без максимума или отложить
-                напоминание.
-              </small>
-              <button className="secondary" onClick={() => start(review)}>
-                Повторные замеры
-              </button>
-              <button className="link self-start" onClick={postpone}>
-                Отложить на неделю
-              </button>
-            </section>
-          )}
-        </div>
-      </div>
-
-      {detail && (
-        <Details
-          id={detail}
-          data={data}
-          close={() => show("")}
-          target={todayPlan?.target}
-          planTitle={todayPlan?.title}
-        />
       )}
-    </div>
+      {!configured && !draft && data.history.length > 0 && (
+        <div className="cardPair">
+          <button onClick={() => go("setup")}>
+            {props.hasSetupDraft ? "Продолжить настройку" : "Составить план"}
+          </button>
+          <button onClick={() => go("workouts")}>Тренировки</button>
+        </div>
+      )}
+      {demo && (
+        <DemoPreviewModal today={today} close={() => setDemo(false)} setup={() => go("setup")} />
+      )}
+      {configured && !draft && next && data.history.some((w) => w.date === today) && (
+        <button className="nextSession" onClick={() => go("plan")}>
+          <span>
+            <small>Далее · {dateLabel(next.date, true)}</small>
+            <b>{next.title}</b>
+          </span>
+          <ChevronRight />
+        </button>
+      )}
+      {calibrationPlan && calibrationPlan.ids.length > 0 && (
+        <section className="panel content between wrap">
+          <div className="stack" style={{ gap: 4 }}>
+            <span className="kicker">По желанию</span>
+            <b>Доступен отдельный замер весов</b>
+            <small>
+              Можно пройти замер сейчас ({countExercises(calibrationPlan.ids.length)}) или вводить веса
+              постепенно в плановых занятиях.
+            </small>
+          </div>
+          <div className="row wrap">
+            <button className="secondary" onClick={() => start(calibrationPlan)}>
+              Начать замер
+            </button>
+            <button className="link" onClick={skipCalibration}>
+              Пропустить
+            </button>
+          </div>
+        </section>
+      )}
+
+      {review && review.ids.length > 0 && (
+        <section className="panel content stack">
+          <h2>Сверить рабочие веса?</h2>
+          <small>
+            Прошло четыре недели. Можно добровольно повторить замеры без максимума или отложить
+            напоминание.
+          </small>
+          <button className="secondary" onClick={() => start(review)}>
+            Повторные замеры
+          </button>
+          <button className="link self-start" onClick={postpone}>
+            Отложить на неделю
+          </button>
+        </section>
+      )}
+    </Summary>
   )
 }
 
-export function Plans(props: HomeProps) {
+export function Plans(
+  props: HomeProps & {
+    templateFor: (plan: Plan) => Template | undefined
+    editTemplate: (t: Template) => void
+  },
+) {
   const {
     plans,
     data,
@@ -763,7 +391,8 @@ export function Plans(props: HomeProps) {
                   done = data.history.find((w) => w.planned === date),
                   pause = isPaused(data.settings, date),
                   override = data.settings?.planOverrides?.[date],
-                  editable = !done && date >= today
+                  template = plan.custom ? props.templateFor(plan) : undefined,
+                  editable = !done && date >= today && !template
                 return (
                   <div key={date}>
                     <button
@@ -788,7 +417,7 @@ export function Plans(props: HomeProps) {
                               " · " +
                               plan.minutes +
                               " мин"}
-                          {override && !done ? " · изменено" : ""}
+                          {(override || template) && !done ? " · изменено" : ""}
                         </small>
                       </span>
                       <ChevronRight
@@ -819,8 +448,14 @@ export function Plans(props: HomeProps) {
                             {plan.reason && <small>{plan.reason}</small>}
                             <div className="between">
                               <small>
-                                Отдых {t.rest} с · запас {t.rir} повт.
+                                {template ? "Свой шаблон" : "Отдых " + t.rest + " с"} · запас {t.rir}{" "}
+                                повт.
                               </small>
+                              {template && date >= today && (
+                                <button className="link" onClick={() => props.editTemplate(template)}>
+                                  <Settings2 /> Изменить шаблон
+                                </button>
+                              )}
                               {editable && (
                                 <button
                                   className="link"
@@ -833,8 +468,10 @@ export function Plans(props: HomeProps) {
                               )}
                             </div>
                             {ids.map((id, idx) => {
-                              const stId =
-                                override?.stations?.[id] ?? data.settings?.defaultStations?.[id]
+                              const spec = plan.custom?.find((x) => x.id === id)
+                              const stId = spec
+                                ? spec.stationId
+                                : (override?.stations?.[id] ?? data.settings?.defaultStations?.[id])
                               const st = stId ? stations.find((s) => s.id === stId) : undefined
                               return (
                                 <div key={id + "-" + idx} className="stack" style={{ gap: 4 }}>
@@ -842,7 +479,17 @@ export function Plans(props: HomeProps) {
                                     id={id}
                                     stationLabel={st?.label}
                                     previous={last(data.history, id, stId || "general")}
-                                    target={t}
+                                    target={
+                                      spec
+                                        ? {
+                                            ...t,
+                                            sets: spec.sets,
+                                            low: spec.reps ?? t.low,
+                                            high: spec.reps ?? t.high,
+                                            rest: spec.rest,
+                                          }
+                                        : t
+                                    }
                                     click={() => show(id)}
                                   />
                                   {editable && editingDay === date && (

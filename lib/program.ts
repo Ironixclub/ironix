@@ -153,6 +153,8 @@ const rotations: Record<Format, [string, Muscle[]][]> = {
     ["Плечи и руки", ["shoulder", "biceps", "triceps", "core"]],
   ],
 }
+export const splitDays = (style: Format) => rotations[style].map(([name]) => name)
+
 export function formatChoice(p: Profile, data: Data) {
   const pool = catalog.filter((e) => allowed(e, p) && !data.settings?.blocked?.includes(e.id))
   const has = (groups: Muscle[]) => pool.some((e) => groups.includes(e.main))
@@ -297,7 +299,7 @@ function planBlock(p: Profile, today: string, data: Data, withAdvice: boolean): 
       .flatMap((w) => w.items.map((m) => exercise(m.id).main))
     const consecutive = dates[i - 1] === add(date, -1) && !isPaused(data.settings, dates[i - 1])
     const tired = [...recent, ...(consecutive ? previous : [])]
-    const [title, groups] = rotation[i % rotation.length]
+    const [title, groups] = rotation[(i + (p.splitStart ?? 0)) % rotation.length]
     const reason = withAdvice && date === today ? recoveryReason(data, today) : ""
     const t = target(p, !!tired.length || !!reason)
     const size = Math.min(9, Math.max(2, Math.floor(p.minutes / (t.rest > 120 ? 12 : 10))))

@@ -1,4 +1,4 @@
-import { useId, useState } from "react"
+import { useState } from "react"
 import { CalendarDays, Check, ChevronLeft, ChevronRight, LockKeyhole, Plus, Trophy } from "lucide-react"
 import { exercise } from "@/lib/catalog"
 import {
@@ -436,14 +436,17 @@ function Correction({
 }
 
 function Chart({ points, unit }: { points: { date: string; v: number }[]; unit: string }) {
-  const gradient = useId()
   const [selected, set] = useState<number>()
   if (!points.length) return <small>Нет записей за выбранный период.</small>
   const min = Math.min(...points.map((p) => p.v)),
     max = Math.max(...points.map((p) => p.v)),
     pos = points[selected ?? -1] ?? points.at(-1)!
+  const firstDate = Date.parse(points[0].date)
+  const days = Date.parse(points.at(-1)!.date) - firstDate
   const coords = points.map(({ v }, i) => [
-    points.length === 1 ? 160 : 12 + (296 * i) / (points.length - 1),
+    points.length === 1
+      ? 160
+      : 12 + 296 * (days ? (Date.parse(points[i].date) - firstDate) / days : i / (points.length - 1)),
     max === min ? 55 : 96 - (82 * (v - min)) / (max - min),
   ])
   return (
@@ -454,22 +457,14 @@ function Chart({ points, unit }: { points: { date: string; v: number }[]; unit: 
         </b>
         <small>{dateLabel(pos.date)}</small>
       </div>
+      <div className="between">
+        <small>{min === max ? unit : fmt(min) + "–" + fmt(max) + " " + unit}</small>
+        <small>Дата занятия</small>
+      </div>
       <svg viewBox="0 0 320 112" role="group" aria-label="Динамика показателя">
-        <defs>
-          <linearGradient id={gradient} x1="0" x2="0" y1="0" y2="1">
-            <stop stopColor="#cbd6e5" stopOpacity=".32" />
-            <stop offset="1" stopColor="#cbd6e5" stopOpacity="0" />
-          </linearGradient>
-        </defs>
         {[14, 55, 96].map((y) => (
           <path key={y} d={"M12 " + y + "h296"} stroke="var(--edge)" strokeDasharray="3 4" />
         ))}
-        {points.length > 1 && (
-          <polygon
-            points={"12,109 " + coords.map((pair) => pair.join(",")).join(" ") + " 308,109"}
-            fill={"url(#" + gradient + ")"}
-          />
-        )}
         <polyline
           strokeLinejoin="round"
           points={coords.map((pair) => pair.join(",")).join(" ")}
@@ -543,6 +538,7 @@ const keys = Object.keys(fields) as Field[]
 const unit = (k: Field) => (k === "weight" ? "кг" : k === "bodyFat" ? "%" : "см")
 
 export function Progress({
+  metric,
   data,
   today,
   configured,
@@ -551,17 +547,18 @@ export function Progress({
   report,
   measure,
 }: Pick<HomeProps, "data" | "today" | "configured" | "go" | "start" | "report"> & {
+  metric?: "time" | "volume"
   measure: (m: Measurement) => void
 }) {
   const { history, measurements } = data
-  const [period, range] = useState(30)
+  const [period, range] = useState(metric ? 7 : 30)
   const [prPeriod, setPrPeriod] = useState(0)
   const [search, find] = useState("")
   const [drillKey, setDrillKey] = useState("")
   const [month, setMonth] = useState(today.slice(0, 7) + "-01"),
     [field, pick] = useState<Field>("weight"),
     [show, open] = useState(""),
-    [mode, choose] = useState("")
+    [mode, choose] = useState(metric === "time" ? "time" : "")
   const [issue, setIssue] = useState("")
 
   const editDay = (date: string) => {
@@ -663,9 +660,18 @@ export function Progress({
       date: w.date,
       v: selectedSeries
         ? peak(w, selectedSeries.id, selectedSeries.stationId, selectedSeries.loadMode)
-        : total(w).volume,
+        : mode === "time"
+          ? +(total(w).ms / 60000).toFixed(1)
+          : total(w).volume,
     }))
     .reverse()
+    .reduce<{ date: string; v: number }[]>((list, p) => {
+      const previous = list.at(-1)
+      if (previous?.date === p.date)
+        previous.v = selectedSeries ? Math.max(previous.v, p.v) : previous.v + p.v
+      else list.push(p)
+      return list
+    }, [])
 
   const d = local(month),
     shift = (n: number) => iso(new Date(d.getFullYear(), d.getMonth() + n, 1)),
@@ -725,14 +731,15 @@ export function Progress({
       <div className="twocol insights">
         <section className="panel content stack trend" aria-label="Динамика нагрузки">
           <select aria-label="Показатель" value={mode} onChange={(e) => choose(e.target.value)}>
-            <option value="">Объём тренировки</option>
+            <option value="">Объём за день</option>
+            <option value="time">Время за день</option>
             {seriesOptions.map((s) => (
               <option key={s.key} value={s.key}>
                 {s.label} · макс. вес
               </option>
             ))}
           </select>
-          <Chart points={points} key={mode + period} unit="кг" />
+          <Chart points={points} key={mode + period} unit={mode === "time" ? "мин" : "кг"} />
           {selectedSeries && (
             <button className="link" onClick={() => setDrillKey(selectedSeries.key)}>
               История станции <ChevronRight />
@@ -742,8 +749,12 @@ export function Progress({
             <div className="periodTotals">
               <div className="between">
                 <span className="row">
-                  {recent.length > 1 ? "За период · " + fmt(aggregate.volume) + " кг" : "Объём"}
-                  <VolumeInfo />
+                  {mode === "time"
+                    ? "За период · " + clock(aggregate.ms)
+                    : recent.length > 1
+                      ? "За период · " + fmt(aggregate.volume) + " кг"
+                      : "Объём"}
+                  {mode !== "time" && <VolumeInfo />}
                 </span>
                 <small>
                   {aggregate.sets} подх. · {fmt(aggregate.reps)} повт.

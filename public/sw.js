@@ -1,9 +1,11 @@
 // Cache only the public shell and same-origin static files. No user data or Auth responses.
-const CACHE = "ironix-shell-7"
+const CACHE = "ironix-shell-8"
 const paths = [
   "/",
   "/account",
   "/brand/ironix-logo.svg",
+  "/brand/ironix-white.svg",
+  "/fitness/manifest.json",
   "/brand/ironix-logo-dark.svg",
   "/gear.webp",
   "/gear-machines.webp",
@@ -17,7 +19,11 @@ self.addEventListener("install", (event) =>
   event.waitUntil(
     caches
       .open(CACHE)
-      .then((c) => c.addAll(paths))
+      .then(async (c) => {
+        await c.addAll(paths)
+        const manifest = await (await c.match("/fitness/manifest.json")).json()
+        await c.addAll(manifest.map(({ id }) => "/fitness/exercises/" + id + ".svg"))
+      })
       .then(() => self.skipWaiting()),
   ),
 )
@@ -37,6 +43,7 @@ function asset(url) {
     u.origin === self.location.origin &&
     (u.pathname.startsWith("/_next/static/") ||
       paths.slice(2).includes(u.pathname) ||
+      u.pathname.startsWith("/fitness/exercises/") ||
       u.pathname.startsWith("/brand/"))
   )
 }

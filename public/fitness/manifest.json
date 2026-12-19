@@ -1,0 +1,347 @@
+[
+ {
+  "id": "bench",
+  "name": "Жим штанги лёжа",
+  "path": "exercises/bench.svg"
+ },
+ {
+  "id": "pulldown",
+  "name": "Тяга верхнего блока",
+  "path": "exercises/pulldown.svg"
+ },
+ {
+  "id": "press",
+  "name": "Жим гантелей сидя",
+  "path": "exercises/press.svg"
+ },
+ {
+  "id": "row",
+  "name": "Тяга нижнего блока",
+  "path": "exercises/row.svg"
+ },
+ {
+  "id": "curl",
+  "name": "Сгибание рук с гантелями",
+  "path": "exercises/curl.svg"
+ },
+ {
+  "id": "rope",
+  "name": "Разгибание рук на блоке",
+  "path": "exercises/rope.svg"
+ },
+ {
+  "id": "goblet",
+  "name": "Кубковый присед",
+  "path": "exercises/goblet.svg"
+ },
+ {
+  "id": "rdl",
+  "name": "Румынская тяга с гантелями",
+  "path": "exercises/rdl.svg"
+ },
+ {
+  "id": "bridge",
+  "name": "Ягодичный мост",
+  "path": "exercises/bridge.svg"
+ },
+ {
+  "id": "legs",
+  "name": "Жим ногами",
+  "path": "exercises/legs.svg"
+ },
+ {
+  "id": "legcurl",
+  "name": "Сгибание ног лёжа",
+  "path": "exercises/legcurl.svg"
+ },
+ {
+  "id": "calves",
+  "name": "Подъёмы на носки",
+  "path": "exercises/calves.svg"
+ },
+ {
+  "id": "dbbench",
+  "name": "Жим гантелей лёжа",
+  "path": "exercises/dbbench.svg"
+ },
+ {
+  "id": "machine",
+  "name": "Жим от груди в тренажёре",
+  "path": "exercises/machine.svg"
+ },
+ {
+  "id": "push",
+  "name": "Отжимания",
+  "path": "exercises/push.svg"
+ },
+ {
+  "id": "fly",
+  "name": "Сведение рук в кроссовере",
+  "path": "exercises/fly.svg"
+ },
+ {
+  "id": "pull",
+  "name": "Подтягивания",
+  "path": "exercises/pull.svg"
+ },
+ {
+  "id": "dbrow",
+  "name": "Тяга гантелей в наклоне",
+  "path": "exercises/dbrow.svg"
+ },
+ {
+  "id": "yraise",
+  "name": "Подъёмы рук лёжа на животе",
+  "path": "exercises/yraise.svg"
+ },
+ {
+  "id": "lateral",
+  "name": "Махи гантелями в стороны",
+  "path": "exercises/lateral.svg"
+ },
+ {
+  "id": "face",
+  "name": "Тяга каната к лицу",
+  "path": "exercises/face.svg"
+ },
+ {
+  "id": "wall",
+  "name": "Скольжение рук по стене",
+  "path": "exercises/wall.svg"
+ },
+ {
+  "id": "barcurl",
+  "name": "Сгибание рук со штангой",
+  "path": "exercises/barcurl.svg"
+ },
+ {
+  "id": "hammer",
+  "name": "Молотковые сгибания",
+  "path": "exercises/hammer.svg"
+ },
+ {
+  "id": "resist",
+  "name": "Сгибание с самосопротивлением",
+  "path": "exercises/resist.svg"
+ },
+ {
+  "id": "dips",
+  "name": "Отжимания на брусьях",
+  "path": "exercises/dips.svg"
+ },
+ {
+  "id": "close",
+  "name": "Узкие отжимания с колен",
+  "path": "exercises/close.svg"
+ },
+ {
+  "id": "kick",
+  "name": "Разгибание рук в наклоне",
+  "path": "exercises/kick.svg"
+ },
+ {
+  "id": "wrist",
+  "name": "Сгибание кистей с гантелями",
+  "path": "exercises/wrist.svg"
+ },
+ {
+  "id": "fist",
+  "name": "Сжимание кистей",
+  "path": "exercises/fist.svg"
+ },
+ {
+  "id": "squat",
+  "name": "Приседания со штангой",
+  "path": "exercises/squat.svg"
+ },
+ {
+  "id": "smith",
+  "name": "Приседания в Смите",
+  "path": "exercises/smith.svg"
+ },
+ {
+  "id": "air",
+  "name": "Приседания",
+  "path": "exercises/air.svg"
+ },
+ {
+  "id": "ext",
+  "name": "Разгибание ног сидя",
+  "path": "exercises/ext.svg"
+ },
+ {
+  "id": "steps",
+  "name": "Шаги пятками из моста",
+  "path": "exercises/steps.svg"
+ },
+ {
+  "id": "lunge",
+  "name": "Выпады назад с гантелями",
+  "path": "exercises/lunge.svg"
+ },
+ {
+  "id": "abduction",
+  "name": "Отведение ноги лёжа",
+  "path": "exercises/abduction.svg"
+ },
+ {
+  "id": "dbcalf",
+  "name": "Подъёмы на носки с гантелями",
+  "path": "exercises/dbcalf.svg"
+ },
+ {
+  "id": "crunch",
+  "name": "Скручивания",
+  "path": "exercises/crunch.svg"
+ },
+ {
+  "id": "deadbug",
+  "name": "Мёртвый жук",
+  "path": "exercises/deadbug.svg"
+ },
+ {
+  "id": "floor",
+  "name": "Жим гантелей с пола",
+  "path": "exercises/floor.svg"
+ },
+ {
+  "id": "hinge",
+  "name": "Румынская тяга со штангой",
+  "path": "exercises/hinge.svg"
+ },
+ {
+  "id": "pec-deck",
+  "name": "Сведение рук в бабочке",
+  "path": "exercises/pec-deck.svg"
+ },
+ {
+  "id": "reverse-pec-deck",
+  "name": "Разведение рук в обратной бабочке",
+  "path": "exercises/reverse-pec-deck.svg"
+ },
+ {
+  "id": "machine-preacher-curl",
+  "name": "Сгибание рук в бицепс-машине",
+  "path": "exercises/machine-preacher-curl.svg"
+ },
+ {
+  "id": "machine-triceps-extension",
+  "name": "Разгибание рук в трицепс-машине",
+  "path": "exercises/machine-triceps-extension.svg"
+ },
+ {
+  "id": "plate-loaded-incline-chest-press",
+  "name": "Жим в тренажёре под углом вверх",
+  "path": "exercises/plate-loaded-incline-chest-press.svg"
+ },
+ {
+  "id": "machine-high-row",
+  "name": "Верхняя рычажная тяга",
+  "path": "exercises/machine-high-row.svg"
+ },
+ {
+  "id": "shoulder-press-machine",
+  "name": "Жим вверх в тренажёре",
+  "path": "exercises/shoulder-press-machine.svg"
+ },
+ {
+  "id": "machine-lateral-raise",
+  "name": "Подъём рук в стороны в тренажёре",
+  "path": "exercises/machine-lateral-raise.svg"
+ },
+ {
+  "id": "standing-leg-curl-machine",
+  "name": "Сгибание ноги стоя",
+  "path": "exercises/standing-leg-curl-machine.svg"
+ },
+ {
+  "id": "hip-abduction-machine",
+  "name": "Разведение ног сидя",
+  "path": "exercises/hip-abduction-machine.svg"
+ },
+ {
+  "id": "machine-glute-kickback",
+  "name": "Отведение ноги назад в тренажёре",
+  "path": "exercises/machine-glute-kickback.svg"
+ },
+ {
+  "id": "standing-calf-raise-machine",
+  "name": "Подъёмы на носки стоя в тренажёре",
+  "path": "exercises/standing-calf-raise-machine.svg"
+ },
+ {
+  "id": "machine-abdominal-crunch",
+  "name": "Скручивания в тренажёре",
+  "path": "exercises/machine-abdominal-crunch.svg"
+ },
+ {
+  "id": "machine-pullover",
+  "name": "Пуловер в тренажёре",
+  "path": "exercises/machine-pullover.svg"
+ },
+ {
+  "id": "incline-dumbbell-press",
+  "name": "Жим гантелей на наклонной скамье",
+  "path": "exercises/incline-dumbbell-press.svg"
+ },
+ {
+  "id": "incline-bench-press",
+  "name": "Жим штанги на наклонной скамье",
+  "path": "exercises/incline-bench-press.svg"
+ },
+ {
+  "id": "chest-supported-dumbbell-row",
+  "name": "Тяга гантелей с опорой грудью",
+  "path": "exercises/chest-supported-dumbbell-row.svg"
+ },
+ {
+  "id": "cable-curl",
+  "name": "Сгибание рук на нижнем блоке",
+  "path": "exercises/cable-curl.svg"
+ },
+ {
+  "id": "cable-overhead-triceps-extension",
+  "name": "Разгибание рук из-за головы на блоке",
+  "path": "exercises/cable-overhead-triceps-extension.svg"
+ },
+ {
+  "id": "cable-lateral-raise",
+  "name": "Отведение руки на нижнем блоке",
+  "path": "exercises/cable-lateral-raise.svg"
+ },
+ {
+  "id": "cable-crunch",
+  "name": "Скручивания на верхнем блоке",
+  "path": "exercises/cable-crunch.svg"
+ },
+ {
+  "id": "cable-pull-through",
+  "name": "Разгибание бедра с канатом на нижнем блоке",
+  "path": "exercises/cable-pull-through.svg"
+ },
+ {
+  "id": "cable-fly-low-to-high",
+  "name": "Сведение рук снизу вверх в кроссовере",
+  "path": "exercises/cable-fly-low-to-high.svg"
+ },
+ {
+  "id": "smith-machine-bench-press",
+  "name": "Горизонтальный жим в Смите",
+  "path": "exercises/smith-machine-bench-press.svg"
+ },
+ {
+  "id": "hack-squat",
+  "name": "Гакк-приседания",
+  "path": "exercises/hack-squat.svg"
+ },
+ {
+  "id": "chest-supported-t-bar-row",
+  "name": "Тяга Т-грифа с упором грудью",
+  "path": "exercises/chest-supported-t-bar-row.svg"
+ },
+ {
+  "id": "seated-leg-curl",
+  "name": "Сгибание ног сидя",
+  "path": "exercises/seated-leg-curl.svg"
+ }
+]

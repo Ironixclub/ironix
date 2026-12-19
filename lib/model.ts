@@ -23,6 +23,7 @@ export const profileSchema = z.object({
   level: z.number().int().min(0).max(2),
   days: z.array(z.number().int().min(0).max(6)).min(1).max(7),
   minutes: z.number().min(20).max(120),
+  splitStart: z.number().int().min(0).max(3).optional(),
   style: z.enum(["auto", "full", "split", "ppl", "groups"]).optional(),
   otherGear: z.string().max(160).optional(),
   focus: z.array(z.enum(groups)),
@@ -62,7 +63,17 @@ export type Target = {
   rest: number
   rir: number
 }
+export type Prescription = {
+  id: string
+  sets: number
+  reps?: number
+  kg?: number
+  rest: number
+  stationId?: string
+}
 export type Plan = {
+  custom?: Prescription[]
+  unscheduled?: boolean
   repeat?: boolean
   reason?: string
   calibration?: boolean
@@ -81,6 +92,7 @@ export type SetGoal = {
   reason: string
 }
 export type RepSet = {
+  durationMs?: number
   slot?: number
   warmup?: boolean
   kg: string
@@ -104,6 +116,9 @@ export type Movement = {
   stable: boolean
 }
 export type Workout = {
+  // Elapsed training time at the start of the set, excluding all workout pauses.
+  setOffset?: number
+  stopwatch?: { offset?: number; elapsed: number }
   entry?: { id: string; index: number; kg: string; reps: string; rir?: string; effort?: string }
   resting?: { id: string; index: number }
   repeat?: boolean

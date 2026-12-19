@@ -65,7 +65,7 @@ try {
   await click("Закрыть")
 
   // Setup: verify format switch & all 33 equipment thumbnails
-  await click("Сегодня")
+  await click("Сводка")
   await click("Составить план")
   await page.getByLabel("Имя", { exact: true }).fill("Тест")
   await page.locator("#setup-age").fill("28")
@@ -92,6 +92,7 @@ try {
   // Complete one workout so Progress displays measurements & charts
   await click("Начать тренировку")
   await click("Всё хорошо")
+  await click("Начать сразу")
   await click("Указать результат")
   await page.locator("#kg0").fill("20")
   await page.locator("#reps0").fill("10")

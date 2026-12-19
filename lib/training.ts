@@ -11,7 +11,7 @@ import type {
   Target,
   Workout,
 } from "./model"
-import { caution, recoveryReason, target as trainingTarget } from "./program"
+import { allowed, caution, recoveryReason, target as trainingTarget } from "./program"
 
 export const numberOf = (s: string) => Number(s.replace(",", "."))
 const validReps = (reps: string) => /^\d{1,3}$/.test(reps) && Number(reps) > 0
@@ -61,11 +61,7 @@ export function effectiveLoadMode(
   return "total"
 }
 
-export function comparisonKey(
-  id: string,
-  stationId?: string,
-  loadMode?: LoadMode | "unknown",
-): string {
+export function comparisonKey(id: string, stationId?: string, loadMode?: LoadMode | "unknown"): string {
   return [id, stationId || "general", loadMode ?? defaultLoadMode(id)].join("::")
 }
 
@@ -75,14 +71,10 @@ export function movementKey(
   return comparisonKey(m.id, m.stationId, effectiveLoadMode(m))
 }
 
-export function approvalRecordKey(
-  a: Pick<Approval, "exercise" | "stationId" | "loadMode">,
-): string {
+export function approvalRecordKey(a: Pick<Approval, "exercise" | "stationId" | "loadMode">): string {
   const mode = a.loadMode ?? defaultLoadMode(a.exercise)
   if (!a.stationId && mode === defaultLoadMode(a.exercise)) return "approval:" + a.exercise
-  return (
-    "approval:" + a.exercise + "--" + (a.stationId || "general") + "--" + mode.replaceAll("_", "-")
-  )
+  return "approval:" + a.exercise + "--" + (a.stationId || "general") + "--" + mode.replaceAll("_", "-")
 }
 
 export function resolveStationLabel(
@@ -106,7 +98,10 @@ function sameScope(
   if (stationId === undefined && loadMode === undefined) return true
   const mode = effectiveLoadMode(m)
   if (mode === "unknown") return false
-  return (m.stationId || "general") === (stationId || "general") && mode === (loadMode ?? defaultLoadMode(id))
+  return (
+    (m.stationId || "general") === (stationId || "general") &&
+    mode === (loadMode ?? defaultLoadMode(id))
+  )
 }
 
 export const last = (
@@ -217,19 +212,12 @@ export function comparison(data: Data, w: Workout, m: Movement) {
     (last(data.history, m.id, stationId, mode)?.id === w.id ||
       data.approvals.some(
         (a) =>
-          approvalMatches(a, m.id, stationId, mode) &&
-          a.workout === w.id &&
-          a.reference === before.id,
+          approvalMatches(a, m.id, stationId, mode) && a.workout === w.id && a.reference === before.id,
       ))
   return { before, previous, current, eligible, kg }
 }
 
-export function baseline(
-  data: Data,
-  id: string,
-  stationId?: string,
-  loadMode?: LoadMode | "unknown",
-) {
+export function baseline(data: Data, id: string, stationId?: string, loadMode?: LoadMode | "unknown") {
   const scopeStation = stationId !== undefined ? stationId || "general" : "general"
   const scopeMode = loadMode ?? defaultLoadMode(id)
   const latest = last(data.history, id, scopeStation, scopeMode)
@@ -329,9 +317,7 @@ export function undoCompletedSet(m: Movement, index: number): Movement {
   return {
     ...m,
     stable: false,
-    sets: m.sets.map((row, i) =>
-      i === index ? { ...row, done: false, rir: "", effort: "" } : row,
-    ),
+    sets: m.sets.map((row, i) => (i === index ? { ...row, done: false, rir: "", effort: "" } : row)),
   }
 }
 
@@ -633,10 +619,53 @@ function sessionItems(data: Data, today: string, plan: Plan | undefined, light: 
   const make = light ? lightMovement : movement
   const overrideStations = data.settings?.planOverrides?.[plan.date]?.stations
   return plan.ids
-    .filter((id) => !data.settings?.blocked?.includes(id))
+    .filter(
+      (id) =>
+        !data.settings?.blocked?.includes(id) &&
+        (!plan.custom || !data.settings || allowed(exercise(id), data.settings.profile)),
+    )
     .map((id) => {
-      const stationId = overrideStations?.[id] ?? data.settings?.defaultStations?.[id]
-      return make(data, id, t, plan.calibration, stationId ? { stationId } : undefined)
+      const spec = plan.custom?.find((x) => x.id === id)
+      const stationId = spec
+        ? spec.stationId
+        : (overrideStations?.[id] ?? data.settings?.defaultStations?.[id])
+      const proposed = spec
+        ? {
+            ...t,
+            sets: spec.sets,
+            rest: spec.rest,
+            ...(spec.reps ? { low: spec.reps, high: spec.reps } : {}),
+          }
+        : t
+      const guarded =
+        spec && data.settings && (recover || t.recovery)
+          ? recoveryTarget(proposed, data.settings.profile)
+          : proposed
+      const item = make(
+        data,
+        id,
+        guarded,
+        plan.calibration,
+        spec || stationId ? { stationId } : undefined,
+      )
+      // Explicit targets belong to this session only. Keep fatigue and recovery limits.
+      if (spec && !light && !recover && !guarded.recovery && item.target.sets === proposed.sets) {
+        item.plan = item.plan?.map((goal) => ({
+          ...goal,
+          kg: spec.kg ?? goal.kg,
+          reps: spec.reps ?? goal.reps,
+          reason:
+            spec.kg !== undefined || spec.reps !== undefined
+              ? "Ваша цель на эту тренировку."
+              : goal.reason,
+        }))
+        item.sets = item.sets.map((row) => ({
+          ...row,
+          kg: spec.kg === undefined ? row.kg : String(spec.kg),
+          reps: spec.reps ? String(spec.reps) : row.reps,
+        }))
+      }
+      return item
     })
 }
 
@@ -664,7 +693,7 @@ export function createWorkout(data: Data, today: string, plan?: Plan, light = fa
     calibration: plan?.calibration,
     repeat: plan?.repeat,
     light: light || undefined,
-    planned: !plan?.calibration && plan?.date === today ? today : undefined,
+    planned: !plan?.unscheduled && !plan?.calibration && plan?.date === today ? today : undefined,
     title: plan?.title ?? "Свободная тренировка",
     started: Date.now(),
     restEnd: 0,
@@ -675,6 +704,15 @@ export function createWorkout(data: Data, today: string, plan?: Plan, light = fa
 export function elapsedWorkoutMs(w: Workout, now = Date.now()): number {
   const end = w.end ?? w.pausedAt ?? now
   return Math.max(0, end - w.started - (w.pausedMs ?? 0))
+}
+
+// Store the next set's start on the active workout clock, excluding paused time.
+export function nextSetOffset(w: Workout, restEnd: number, now = Date.now()) {
+  return elapsedWorkoutMs(w, now) + Math.max(0, restEnd - now)
+}
+
+export function elapsedSetMs(w: Workout, now = Date.now()) {
+  return Math.max(0, elapsedWorkoutMs(w, now) - (w.setOffset ?? 0))
 }
 
 export function pauseWorkout(w: Workout, at = Date.now()): Workout {
@@ -712,12 +750,7 @@ export function total(w: Workout) {
   }
 }
 
-export const peak = (
-  w: Workout,
-  id: string,
-  stationId?: string,
-  loadMode?: LoadMode | "unknown",
-) =>
+export const peak = (w: Workout, id: string, stationId?: string, loadMode?: LoadMode | "unknown") =>
   Math.max(
     0,
     ...w.items
@@ -835,7 +868,8 @@ export function nextWorkoutAction(
       return {
         kind: "progress",
         title: `Подтвердите прибавку · ${exercise(eligible.id).name}`,
-        detail: "Все подходы выполнены уверенно с запасом. Ниже можно принять шаг тренажёра или оставить вес.",
+        detail:
+          "Все подходы выполнены уверенно с запасом. Ниже можно принять шаг тренажёра или оставить вес.",
       }
     }
     const repGain = w.items.find((m) => {

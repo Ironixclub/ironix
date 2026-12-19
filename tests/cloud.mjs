@@ -59,6 +59,12 @@ await page.route("https://example.supabase.co/**", async (route) => {
   return route.fulfill({ json: {} })
 })
 
+await page.route("**/api/club", route => {
+  if (route.request().headers().authorization !== "Bearer token-"+userA.id)
+    return route.fulfill({status:503,body:""})
+  return route.fulfill({json:{visible:false,displayName:"",streak:0,invites:[],members:[],blocked:[]}})
+})
+
 await page.route("**/api/sync", async (route) => {
   if (failSync) return route.fulfill({ status: 503, body: "" })
   const auth = route.request().headers()["authorization"] || ""
@@ -103,14 +109,24 @@ try {
   await click("Сохранить и открыть план")
   await page.getByText("Привет, Алиса").waitFor()
 
+  await click("Изменить сводку")
+  await click("Убрать · Время")
+  await click("Готово")
+  assert.equal(await page.locator('[data-tile="time"]').count(),0)
+  if(process.env.TEST_CLUB){
+    await click("Друзья")
+    await click("Пригласить друга")
+    await btn("Создать код").waitFor()
+    await click("Сводка")
+  }
   // 4. Verify sync error banner + manual retry
   failSync = true
   await click("Открыть профиль")
   await page.evaluate(() => window.dispatchEvent(new Event("online")))
   await page.locator(".syncBanner.error").waitFor()
   failSync = false
-  await page.locator(".syncBanner.error").getByRole("button", { name: "Повторить", exact: true }).click()
-  await page.locator("main").getByText("Сохранено в аккаунте").waitFor()
+  await page.locator("dialog").getByRole("button", { name: "Повторить", exact: true }).click()
+  await page.locator("dialog").getByText("Сохранено в аккаунте").waitFor()
   assert.ok(db.get(userA.id).settings, "User A settings saved to remote store")
 
   // 5. Logout User A and login User B -> zero leakage from User A!
@@ -121,6 +137,8 @@ try {
   await page.getByLabel("Пароль").fill("StrongPass123")
   await page.locator("form button.primary").click()
   await btn("Составить план").waitFor()
+  await page.locator('[data-tile="time"]').waitFor()
+  assert.equal(await btn("Друзья").count(),0)
   assert.equal(await page.getByText("Алиса").count(), 0, "User B must never see User A data")
 
   assert.deepEqual(errors, [])
