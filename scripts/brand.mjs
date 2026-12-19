@@ -34,16 +34,35 @@ for (const [suffix, color] of [
     ),
   )
 }
-const icon = svg(
-  "0 0 512 512",
-  metal +
-    '<rect width="512" height="512" rx="118" fill="#101011"/><path transform="translate(86 102)" fill="url(#ti)" d="' +
-    x +
-    '"/>',
-)
-for (const file of ["brand/ironix-icon", "favicon"]) await writeFile("public/" + file + ".svg", icon)
+// Split the O around a diagonal barbell. The OS masks the square touch icons.
+const plates = [1, -1]
+  .map(
+    (side) => `
+  <g transform="scale(${side} 1)">
+    <rect x="78" y="-106" width="56" height="212" rx="24"/>
+    <rect x="146" y="-69" width="42" height="138" rx="20"/>
+    <rect x="180" y="-25" width="24" height="50" rx="10"/>
+  </g>`,
+  )
+  .join("")
+const icon = (radius) =>
+  svg(
+    "0 0 512 512",
+    `<defs><linearGradient id="lime" x2=".32" y2="1">
+    <stop stop-color="#deff67"/><stop offset=".52" stop-color="#b0fa00"/><stop offset="1" stop-color="#84e600"/>
+  </linearGradient></defs>
+  <rect width="512" height="512" rx="${radius}" fill="url(#lime)"/>
+  <g transform="translate(256 256) rotate(-45)" fill="#0b1104">
+    <path d="M-96 -159Q0 -212 96 -159 M-96 159Q0 212 96 159" fill="none" stroke="#0b1104" stroke-width="36" stroke-linecap="round"/>
+    <rect x="-82" y="-26" width="164" height="52"/>
+${plates}
+  </g>`,
+  )
+for (const file of ["brand/ironix-icon", "favicon"])
+  await writeFile("public/" + file + ".svg", icon(118))
 for (const size of [180, 192, 512])
-  await sharp(Buffer.from(icon))
+  await sharp(Buffer.from(icon(0)))
     .resize(size)
+    .removeAlpha()
     .png()
     .toFile("public/brand/icon-" + size + ".png")

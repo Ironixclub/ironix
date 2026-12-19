@@ -5,7 +5,7 @@ import "./fitness.css"
 export const metadata: Metadata = {
   title: "IRONIX — Дневник тренировок",
   description: "Ваш план, подходы и прогресс в силовых тренировках.",
-  icons: { icon: "/favicon.svg", apple: "/brand/icon-180.png" },
+  icons: { icon: "/favicon.svg?v=9", apple: "/brand/icon-180.png?v=9" },
 }
 export const viewport: Viewport = {
   themeColor: "#000000",

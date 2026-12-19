@@ -1,5 +1,5 @@
 // Cache only the public shell and same-origin static files. No user data or Auth responses.
-const CACHE = "ironix-shell-8"
+const CACHE = "ironix-shell-9"
 const paths = [
   "/",
   "/account",
