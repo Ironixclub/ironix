@@ -26,11 +26,14 @@ import {
 } from "@/lib/model"
 import {
   clearDeviceCache,
+  clearSetupDraft,
   cloud,
   decodeSnapshot,
   hasGuestChoice,
   read,
+  readSetupDraft,
   save,
+  saveSetupDraft,
   setGuestChoice,
   sync,
   SyncError,
@@ -188,7 +191,12 @@ function Session({
 }) {
   const guest = id === "guest"
   const [today, day] = useState(() => iso())
-  const [screen, setScreen] = useState<Screen>(account && guest && cloud ? "auth" : "home")
+  const [screen, setScreen] = useState<Screen>(() => {
+    if (account && guest && cloud) return "auth"
+    if (readSetupDraft(id)?.open) return "setup"
+    return "home"
+  })
+  const [profileOverlay, setProfileOverlay] = useState(false)
   const [ready, ask] = useState<{ plan?: Plan; areas?: string[]; state?: "tired" | "rest" | "pain" }>()
   const [conflictPlan, setConflictPlan] = useState<{ plan?: Plan } | null>(null)
   const [store, render] = useState<Store>(() => read(id, today))
@@ -235,6 +243,12 @@ function Session({
   }
 
   function go(s: Screen) {
+    if (s === "setup") {
+      const existing = readSetupDraft(id)
+      if (existing && !existing.open) {
+        saveSetupDraft(id, { ...existing, open: true, updatedAt: Date.now() })
+      }
+    }
     setScreen(s)
     window.scrollTo(0, 0)
   }
@@ -435,6 +449,7 @@ function Session({
           : data.measurements,
     }
     change({ data: nextData })
+    clearSetupDraft(id)
     if (mode === "dedicated") {
       const cal = calibration(p, today, nextData)
       if (cal.ids.length && !draft) {
@@ -606,7 +621,16 @@ function Session({
           }
         >
           <div className="shell top">
-            <button onClick={() => go("home")} aria-label="IRONIX — на главную">
+            <button
+              onClick={() => {
+                if (view === "setup") {
+                  const existing = readSetupDraft(id)
+                  if (existing) saveSetupDraft(id, { ...existing, open: false, updatedAt: Date.now() })
+                }
+                go("home")
+              }}
+              aria-label="IRONIX — на главную"
+            >
               <img className="logo" src="/brand/ironix-logo-dark.svg" alt="IRONIX" />
             </button>
             <div className="headerActions">
@@ -623,7 +647,7 @@ function Session({
               <button
                 className="account"
                 aria-label="Открыть профиль"
-                onClick={() => go("profile")}
+                onClick={() => (view === "setup" ? setProfileOverlay(true) : go("profile"))}
               >
                 <span className="avatar">
                   {configured && profile?.name ? profile.name[0].toUpperCase() : <UserRound />}
@@ -721,6 +745,7 @@ function Session({
             )}
             {view === "setup" && (
               <Setup
+                userId={id}
                 data={data}
                 profile={configured ? profile : undefined}
                 today={today}
@@ -793,6 +818,41 @@ function Session({
           </nav>
         )}
       </div>
+
+      {profileOverlay && view === "setup" && (
+        <Modal title="Профиль" close={() => setProfileOverlay(false)}>
+          <ProfilePage
+            data={data}
+            email={email}
+            go={(target) => {
+              setProfileOverlay(false)
+              if (target !== "setup") {
+                const existing = readSetupDraft(id)
+                if (existing) saveSetupDraft(id, { ...existing, open: false, updatedAt: Date.now() })
+                go(target)
+              }
+            }}
+            pause={pauseProgram}
+            logout={logout}
+            status={statusLabel}
+            syncState={syncState}
+            retrySync={retrySync}
+            saveStations={saveStations}
+            clearLocal={clearLocal}
+            inOverlay
+            onReturnToSetup={() => setProfileOverlay(false)}
+            unblock={(blockedId) => {
+              if (data.settings)
+                patch({
+                  settings: {
+                    ...data.settings,
+                    blocked: data.settings.blocked?.filter((x) => x !== blockedId),
+                  },
+                })
+            }}
+          />
+        </Modal>
+      )}
 
       {conflictPlan && draft && (
         <Modal title="Есть незавершённая тренировка" close={() => setConflictPlan(null)}>

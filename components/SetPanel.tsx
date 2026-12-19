@@ -146,9 +146,11 @@ export function SetCard({
           ? "В старой записи не указан способ ввода веса. Числа не пересчитаны."
           : s.warmup
             ? "Не влияет на рабочие веса и рекорды."
-            : filled
-              ? "Проверьте значения перед записью."
-              : (goal?.reason ?? "Уточните результат подхода.")}
+            : unknown
+              ? "Первый замер: подберите комфортный вес с запасом 2–3 повтора — максимум проверять не нужно. Этот вес станет базой для следующих подходов."
+              : filled
+                ? "Проверьте значения перед записью."
+                : (goal?.reason ?? "Уточните результат подхода.")}
       </small>
     </div>
   )
@@ -344,6 +346,9 @@ export function ResultSheet({
     <Modal title="Ваш результат" close={close}>
       <div className="resultFields">
         {goal && <small>План · {goal.kg === undefined ? goal.reps + " повт." : score(goal)}</small>}
+        {goal?.source === "first" && !s.warmup && (
+          <small>Первый замер: введите комфортный вес без проверки максимума.</small>
+        )}
         {(["kg", "reps"] as const).map((k) => {
           const kg = k === "kg",
             label = kg ? weightLabel(m) : "Повторения"

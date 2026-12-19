@@ -191,6 +191,16 @@ export function Active({
     sets[i] = { ...result, done: true, ...(original.done && changed ? { rir: "", effort: "" } : {}) }
     const output = { sets, stable: original.done && !changed ? m.stable : false }
     if (original.done) {
+      if (changed && !original.warmup) {
+        const following = sets.findIndex((s, j) => j > i && !s.done && !s.warmup)
+        if (following >= 0) {
+          const next = sets[following],
+            g = goalFor(m, next)
+          if (g?.kg === undefined && next.kg === original.kg && next.reps === original.reps) {
+            sets[following] = { ...next, kg: result.kg, reps: result.reps }
+          }
+        }
+      }
       edit(output, { entry: undefined })
       return
     }
@@ -239,7 +249,7 @@ export function Active({
 
   function skipPendingSet() {
     if (pending < 0) return
-    if (m.sets.filter((s) => !s.done).length === 1) {
+    if (m.sets.every((s) => !s.done) || m.sets.filter((s) => !s.done).length === 1) {
       if (next >= 0) navigate(next)
       else open("end")
       return

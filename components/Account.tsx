@@ -348,6 +348,8 @@ export function ProfilePage({
   unblock,
   saveStations,
   clearLocal,
+  inOverlay = false,
+  onReturnToSetup,
 }: {
   data: Data
   email: string
@@ -360,6 +362,8 @@ export function ProfilePage({
   unblock: (id: string) => void
   saveStations: (stations: Station[]) => void
   clearLocal: () => void
+  inOverlay?: boolean
+  onReturnToSetup?: () => void
 }) {
   const configured = hasConfiguredPlan(data)
   const s = data.settings,
@@ -371,8 +375,8 @@ export function ProfilePage({
   const [stationName, setStationName] = useState("")
 
   return (
-    <div className="profileGrid">
-      <h1>Профиль</h1>
+    <div className={inOverlay ? "stack" : "profileGrid"}>
+      {!inOverlay && <h1>Профиль</h1>}
       <section className="panel content stack identity">
         <div className="row">
           <span className="avatar">
@@ -415,9 +419,16 @@ export function ProfilePage({
             отметки сохранены и не меняют план автоматически.
           </small>
         )}
-        <button className="primary" onClick={() => go("setup")}>
+        <button
+          className="primary"
+          onClick={() => (inOverlay && onReturnToSetup ? onReturnToSetup() : go("setup"))}
+        >
           <Settings2 />
-          {configured ? "Изменить программу" : "Составить план"}
+          {inOverlay
+            ? "Вернуться к настройке"
+            : configured
+              ? "Изменить программу"
+              : "Составить план"}
         </button>
         {email ? (
           <button className="secondary" onClick={logout}>

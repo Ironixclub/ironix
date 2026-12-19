@@ -19,8 +19,9 @@ import {
   formats,
   generate,
 } from "@/lib/program"
-import { Details, Gear } from "./Shared"
+import { Details, Gear, Modal } from "./Shared"
 import { Body } from "./Body"
+import { clearSetupDraft, readSetupDraft, saveSetupDraft } from "@/lib/storage"
 
 const toggle = <T,>(arr: T[], x: T) => (arr.includes(x) ? arr.filter((v) => v !== x) : [...arr, x])
 const legMuscles: Muscle[] = ["quads", "ham", "glutes", "calf"]
@@ -129,12 +130,14 @@ function MetricInput({
 }
 
 export function Setup({
+  userId,
   data,
   profile,
   today,
   save,
   cancel,
 }: {
+  userId: string
   data: Data
   profile?: Profile
   today: string
@@ -142,18 +145,40 @@ export function Setup({
   cancel: () => void
 }) {
   const configured = !!profile?.name && profileSchema.safeParse(profile).success
-  const [step, set] = useState(0)
+  const [initialDraft] = useState(() => readSetupDraft(userId))
+  const [step, set] = useState(() => initialDraft?.step ?? 0)
   const [p, change] = useState<Profile>(
-    configured && profile ? profile : { ...starter(today), level: 0, start: today },
+    () =>
+      initialDraft?.profile ??
+      (configured && profile ? profile : { ...starter(today), level: 0, start: today }),
   )
-  const [rawFields, setRawFields] = useState({
-    age: configured && profile?.age ? String(profile.age) : "",
-    height: configured && profile?.height ? String(profile.height).replace(".", ",") : "",
-    weight: configured && profile?.weight ? String(profile.weight).replace(".", ",") : "",
-  })
+  const [rawFields, setRawFields] = useState(
+    () =>
+      initialDraft?.rawFields ?? {
+        age: configured && profile?.age ? String(profile.age) : "",
+        height: configured && profile?.height ? String(profile.height).replace(".", ",") : "",
+        weight: configured && profile?.weight ? String(profile.weight).replace(".", ",") : "",
+      },
+  )
+  const [dirty, setDirty] = useState(() => initialDraft !== null)
+  const [confirmExit, setConfirmExit] = useState(false)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [error, setError] = useState("")
   const [detail, setDetail] = useState("")
+
+  const persistDraft = (
+    nextStep: number,
+    nextProfile: Profile,
+    nextRaw: { age: string; height: string; weight: string },
+    open = true,
+  ) => {
+    saveSetupDraft(userId, {
+      step: nextStep,
+      profile: nextProfile,
+      rawFields: nextRaw,
+      open,
+    })
+  }
 
   const choice = formatChoice(p, data)
   const auto = !p.style || p.style === "auto"
@@ -168,23 +193,55 @@ export function Setup({
   const calPreview = step === 6 && p.days.length ? calibration(p, today, data) : undefined
 
   function edit(part: Partial<Profile>) {
-    change((prev) => ({ ...prev, ...part }))
+    setDirty(true)
+    change((prev) => {
+      const nextProfile = { ...prev, ...part }
+      persistDraft(step, nextProfile, rawFields, true)
+      return nextProfile
+    })
     setError("")
   }
 
   function updateMetric(key: "age" | "height" | "weight", raw: string) {
-    setRawFields((prev) => ({ ...prev, [key]: raw }))
+    const nextRaw = { ...rawFields, [key]: raw }
+    setRawFields(nextRaw)
     setFieldErrors((prev) => ({ ...prev, [key]: "" }))
     setError("")
+    setDirty(true)
     const n = parseDecimal(raw)
-    if (key === "age") edit({ age: n !== null && Number.isInteger(n) ? n : 0 })
-    else edit({ [key]: n ?? 0 })
+    const patch = key === "age" ? { age: n !== null && Number.isInteger(n) ? n : 0 } : { [key]: n ?? 0 }
+    change((prev) => {
+      const nextProfile = { ...prev, ...patch }
+      persistDraft(step, nextProfile, nextRaw, true)
+      return nextProfile
+    })
   }
 
   function stepMetric(key: "age" | "height" | "weight", next: number) {
-    setRawFields((prev) => ({ ...prev, [key]: String(next).replace(".", ",") }))
+    const nextRaw = { ...rawFields, [key]: String(next).replace(".", ",") }
+    setRawFields(nextRaw)
     setFieldErrors((prev) => ({ ...prev, [key]: "" }))
-    edit({ [key]: next })
+    setDirty(true)
+    change((prev) => {
+      const nextProfile = { ...prev, [key]: next }
+      persistDraft(step, nextProfile, nextRaw, true)
+      return nextProfile
+    })
+  }
+
+  function moveStep(nextStep: number) {
+    set(nextStep)
+    setDirty(true)
+    persistDraft(nextStep, p, rawFields, true)
+    window.scrollTo(0, 0)
+  }
+
+  function requestExit() {
+    if (!dirty) {
+      cancel()
+      return
+    }
+    setConfirmExit(true)
   }
 
   function validateStep0(): boolean {
@@ -220,8 +277,7 @@ export function Setup({
       return
     }
     if (step < 6) {
-      set(step + 1)
-      window.scrollTo(0, 0)
+      moveStep(step + 1)
       return
     }
     finish("gradual")
@@ -252,9 +308,9 @@ export function Setup({
     } else if (fix.action === "switch_full") {
       edit({ style: "full" })
     } else if (fix.action === "add_day") {
-      set(3)
+      moveStep(3)
     } else if (fix.action === "unblock") {
-      cancel()
+      requestExit()
     }
   }
 
@@ -328,8 +384,8 @@ export function Setup({
             className="circle"
             onClick={() => {
               setError("")
-              if (step) set(step - 1)
-              else cancel()
+              if (step) moveStep(step - 1)
+              else requestExit()
             }}
           >
             <ArrowLeft />
@@ -337,7 +393,7 @@ export function Setup({
           <small>
             Шаг {step + 1} из {steps.length}
           </small>
-          <button type="button" className="link" onClick={cancel}>
+          <button type="button" className="link" onClick={requestExit}>
             Отмена
           </button>
         </div>
@@ -654,8 +710,9 @@ export function Setup({
             <>
               <div className="between wrap">
                 <small>
-                  Исключённые группы не появятся в плане и заменах как целевые. Упражнения, где они
-                  работают дополнительно, тоже убираются.
+                  Если ограничений нет, просто нажмите «Далее». Исключённые группы не появятся в
+                  плане и заменах как целевые. Упражнения, где они работают дополнительно, тоже
+                  убираются.
                 </small>
                 <button
                   type="button"
@@ -819,6 +876,40 @@ export function Setup({
       </section>
 
       {detail && <Details id={detail} data={data} close={() => setDetail("")} />}
+      {confirmExit && (
+        <Modal title="Незавершённая настройка" close={() => setConfirmExit(false)}>
+          <p>
+            {configured
+              ? "Новый план ещё не сохранён. Текущий план остаётся действующим."
+              : "Вы ещё не сохранили план. Черновик можно оставить на этом устройстве или сбросить."}
+          </p>
+          <button type="button" className="primary" onClick={() => setConfirmExit(false)}>
+            Продолжить настройку
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => {
+              persistDraft(step, p, rawFields, false)
+              setConfirmExit(false)
+              cancel()
+            }}
+          >
+            Выйти и сохранить черновик
+          </button>
+          <button
+            type="button"
+            className="outline danger"
+            onClick={() => {
+              clearSetupDraft(userId)
+              setConfirmExit(false)
+              cancel()
+            }}
+          >
+            Сбросить черновик
+          </button>
+        </Modal>
+      )}
     </div>
   )
 }

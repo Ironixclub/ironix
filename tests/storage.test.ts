@@ -4,7 +4,18 @@ import { target } from "../lib/program"
 import { validRecord } from "../lib/validation"
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { decodeSnapshot, read, save, hasGuestChoice, setGuestChoice, clearDeviceCache, entries } from "../lib/storage"
+import {
+  decodeSnapshot,
+  read,
+  save,
+  hasGuestChoice,
+  setGuestChoice,
+  clearDeviceCache,
+  entries,
+  readSetupDraft,
+  saveSetupDraft,
+  clearSetupDraft,
+} from "../lib/storage"
 import { approvalRecordKey } from "../lib/training"
 
 test("unreadable guest state is backed up before a fresh start without fabricating starter profile", () => {
@@ -184,4 +195,59 @@ test("daily measurements preserve existing fields, percentages and legacy profil
       .data.measurements,
     rows,
   )
+})
+
+test("setup draft is stored separately per user and cleared only on explicit reset or cache clear", () => {
+  const values = new Map<string, string>()
+  const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage")
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (k: string) => values.get(k) ?? null,
+      setItem: (k: string, v: string) => values.set(k, v),
+      removeItem: (k: string) => values.delete(k),
+    },
+  })
+  try {
+    const today = "2026-12-19"
+    const guestDraft = {
+      step: 2,
+      profile: { ...starter(today), name: "Гость-черновик", age: 25, height: 175, weight: 70 },
+      rawFields: { age: "25", height: "175", weight: "70" },
+      open: true,
+      updatedAt: 1000,
+    }
+    const userADraft = {
+      step: 4,
+      profile: { ...starter(today), name: "Аккаунт A", age: 30, height: 182, weight: 80 },
+      rawFields: { age: "30", height: "182", weight: "80" },
+      open: false,
+      updatedAt: 2000,
+    }
+    saveSetupDraft("guest", guestDraft)
+    saveSetupDraft("user-a", userADraft)
+
+    // Saved plan store remains untouched by setup draft
+    assert.equal(values.get("ironix-v1:guest"), undefined)
+    assert.equal(values.get("ironix-v1:user-a"), undefined)
+    assert.deepEqual(readSetupDraft("guest"), guestDraft)
+    assert.deepEqual(readSetupDraft("user-a"), userADraft)
+    assert.equal(readSetupDraft("user-b"), null)
+
+    // Explicit clear removes only targeted user's setup draft
+    clearSetupDraft("guest")
+    assert.equal(readSetupDraft("guest"), null)
+    assert.deepEqual(readSetupDraft("user-a"), userADraft)
+
+    // clearDeviceCache also cleans setup draft for that account
+    clearDeviceCache("user-a")
+    assert.equal(readSetupDraft("user-a"), null)
+
+    // Corrupt draft safely yields null
+    values.set("ironix-v1:guest:setup-draft", "{broken")
+    assert.equal(readSetupDraft("guest"), null)
+  } finally {
+    if (original) Object.defineProperty(globalThis, "localStorage", original)
+    else Reflect.deleteProperty(globalThis, "localStorage")
+  }
 })

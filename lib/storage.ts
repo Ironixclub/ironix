@@ -2,7 +2,8 @@ import type { MealRecord } from "./nutrition"
 import { snapshotSchema, validRecord } from "./validation"
 import { approvalRecordKey } from "./training"
 import { createClient } from "@supabase/supabase-js"
-import { empty, hasConfiguredPlan, type Data, type Workout } from "./model"
+import { z } from "zod"
+import { empty, hasConfiguredPlan, profileSchema, type Data, type Profile, type Workout } from "./model"
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL,
   key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
@@ -57,7 +58,68 @@ export function parseEntries(map: EntryMap): Data {
 }
 
 const storageKey = (id: string) => "ironix-v1:" + id
+const setupDraftKey = (id: string) => "ironix-v1:" + id + ":setup-draft"
 const GUEST_CHOICE_KEY = "ironix-v1:guest-choice"
+
+const setupDraftSchema = z.object({
+  step: z.number().int().min(0).max(6),
+  profile: profileSchema.extend({
+    name: z.string().max(35),
+    age: z.number().nonnegative(),
+    height: z.number().nonnegative(),
+    weight: z.number().nonnegative(),
+    days: z.array(z.number().int().min(0).max(6)).max(7),
+    gear: z.array(z.number().int().nonnegative()),
+  }),
+  rawFields: z.object({
+    age: z.string(),
+    height: z.string(),
+    weight: z.string(),
+  }),
+  open: z.boolean(),
+  updatedAt: z.number().nonnegative(),
+})
+
+export type SetupDraft = {
+  step: number
+  profile: Profile
+  rawFields: { age: string; height: string; weight: string }
+  open: boolean
+  updatedAt: number
+}
+
+export function readSetupDraft(id: string): SetupDraft | null {
+  try {
+    const raw = localStorage.getItem(setupDraftKey(id))
+    if (!raw) return null
+    const parsed = setupDraftSchema.safeParse(JSON.parse(raw))
+    return parsed.success ? (parsed.data as SetupDraft) : null
+  } catch {
+    return null
+  }
+}
+
+export function saveSetupDraft(
+  id: string,
+  draft: Omit<SetupDraft, "updatedAt"> & { updatedAt?: number },
+): void {
+  try {
+    localStorage.setItem(
+      setupDraftKey(id),
+      JSON.stringify({ ...draft, updatedAt: draft.updatedAt ?? Date.now() }),
+    )
+  } catch {
+    /* ignore inaccessible storage */
+  }
+}
+
+export function clearSetupDraft(id: string): void {
+  try {
+    localStorage.removeItem(setupDraftKey(id))
+  } catch {
+    /* ignore inaccessible storage */
+  }
+}
 
 export function decodeSnapshot(raw: string, _id?: string): Store | null {
   void _id
@@ -102,6 +164,7 @@ export function setGuestChoice(on: boolean) {
 export function clearDeviceCache(id: string) {
   try {
     localStorage.removeItem(storageKey(id))
+    localStorage.removeItem(setupDraftKey(id))
     if (id === "guest") localStorage.removeItem(GUEST_CHOICE_KEY)
   } catch {
     /* ignore inaccessible storage */
