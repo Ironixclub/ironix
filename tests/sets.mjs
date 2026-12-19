@@ -96,6 +96,17 @@ try {
   assert.ok(await page.locator(".saveResult").isDisabled())
   await page.locator("#kg0").fill("20")
   await click("Сохранить 20 кг × 10")
+  const restEnd = (await state()).draft.restEnd
+  await click("Инструкция")
+  await page.locator("dialog .miniRest").waitFor()
+  await click("Как выполнять?")
+  await page.locator("dialog").evaluate((el) => (el.scrollTop = el.scrollHeight))
+  await shot("rest-guide")
+  await click("Закрыть")
+  assert.equal((await state()).draft.restEnd, restEnd)
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+  await page.locator(".sessionDock .miniRest").waitFor()
+  await shot("rest-dock")
   await click("Пропустить отдых")
   await button(planned).waitFor()
 

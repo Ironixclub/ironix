@@ -296,6 +296,29 @@ export function Active({
   const swCurrent = swElapsed + (swStart !== null ? Math.max(0, now - swStart) : 0)
 
   const restFraction = cooling ? Math.min(1, rest / Math.max(1, m.target.rest * 1000)) : 0
+  const restTime = clock(Math.ceil(Math.max(0, rest) / 1000) * 1000)
+  const restDigits = useRef<HTMLElement>(null)
+  const [showMiniRest, setShowMiniRest] = useState(false)
+  useEffect(() => {
+    const digits = restDigits.current
+    if (!cooling || !digits || !window.IntersectionObserver) return
+    const observer = new IntersectionObserver(
+      ([entry]) => setShowMiniRest(entry.intersectionRatio < 0.8),
+      { threshold: 0.8, rootMargin: "0px 0px -96px 0px" },
+    )
+    observer.observe(digits)
+    return () => observer.disconnect()
+  }, [cooling])
+
+  const countdown = cooling ? (
+    <span className="miniRest" role="timer" aria-label={"Осталось отдыха " + restTime}>
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="10" opacity=".25" />
+        <circle cx="12" cy="12" r="10" pathLength="100" strokeDasharray={100 * restFraction + " 100"} />
+      </svg>
+      {restTime}
+    </span>
+  ) : undefined
   const finishInDock = !isPausedSession && !cooling && !pendingSet && next < 0 && stats.sets > 0 && !!m
 
   return (
@@ -495,8 +518,8 @@ export function Active({
                       />
                     </svg>
                     <span className="cue">Отдых между подходами</span>
-                    <strong className="loadDigits" role="timer">
-                      {clock(Math.ceil(rest / 1000) * 1000)}
+                    <strong className="loadDigits" role="timer" ref={restDigits}>
+                      {restTime}
                     </strong>
                   </div>
                   <div className="row">
@@ -665,6 +688,7 @@ export function Active({
           ) : cooling ? (
             <button
               className="primary"
+              aria-label="Пропустить отдых"
               onClick={() => {
                 lock.current = -Infinity
                 window.scrollTo(0, 0)
@@ -672,6 +696,7 @@ export function Active({
               }}
             >
               Пропустить отдых
+              {showMiniRest && countdown}
             </button>
           ) : pendingSet ? (
             <>
@@ -961,7 +986,14 @@ export function Active({
       )}
 
       {popup === "mentor" && m && (
-        <Mentor key={m.id} id={m.id} m={m} settings={data.settings} close={() => open("")} />
+        <Mentor
+          key={m.id}
+          id={m.id}
+          m={m}
+          settings={data.settings}
+          countdown={countdown}
+          close={() => open("")}
+        />
       )}
 
       {popup === "details" && (

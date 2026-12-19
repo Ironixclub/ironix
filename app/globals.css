@@ -2288,6 +2288,45 @@ summary {
   border-left: 1px solid #10121544;
   padding-left: 10px;
 }
+.miniRest {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  animation: fadeUp 0.18s ease-out;
+}
+.miniRest svg {
+  width: 18px;
+  height: 18px;
+  transform: rotate(-90deg);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+.pinnedHeading {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin: -18px -18px 0;
+  padding: 12px 18px;
+  box-shadow: 0 1px var(--ix-edge);
+  background: var(--ix-panel);
+}
+.pinnedHeading h2 {
+  margin-right: auto;
+}
+@media (max-width: 359px) {
+  .pinnedHeading {
+    margin: -14px -14px 0;
+    padding: 8px 12px;
+    gap: 6px;
+  }
+  .pinnedHeading h2 {
+    font-size: 17px;
+  }
+}
 .sessionDock .dockSecondary {
   display: flex;
   align-items: center;

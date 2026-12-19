@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { type ReactNode, useState } from "react"
 import { guides } from "@/lib/guides"
 import { exercise } from "@/lib/catalog"
 import type { Topic } from "@/lib/assistance"
@@ -49,13 +49,16 @@ export function Mentor({
   id,
   settings,
   m,
+  countdown,
   close,
 }: {
   id: string
   settings?: Settings
   m?: Movement
+  countdown?: ReactNode
   close: () => void
 }) {
+  const [openedDuringRest] = useState(Boolean(countdown))
   const [messages, set] = useState<Message[]>([])
   const blocked = settings?.blocked?.includes(id) || m?.pain
   const g = guides[id]
@@ -73,7 +76,11 @@ export function Mentor({
   }
 
   return (
-    <Modal title="Инструкция" close={close}>
+    <Modal
+      title="Инструкция"
+      close={close}
+      accessory={countdown ?? (openedDuringRest && <small role="status">Отдых окончен</small>)}
+    >
       <div className="guideBox stack">
         <div className="row">
           <Illustration id={id} />

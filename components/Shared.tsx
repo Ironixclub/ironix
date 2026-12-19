@@ -36,10 +36,12 @@ export function VolumeInfo() {
 }
 export function Modal({
   title,
+  accessory,
   close,
   children,
 }: {
   title: string
+  accessory?: ReactNode
   close: () => void
   children: ReactNode
 }) {
@@ -59,8 +61,9 @@ export function Modal({
       }}
     >
       <div className="sheet">
-        <div className="between">
+        <div className={accessory ? "between pinnedHeading" : "between"}>
           <h2>{title}</h2>
+          {accessory}
           <button className="circle" aria-label="Закрыть" onClick={close}>
             <X />
           </button>
