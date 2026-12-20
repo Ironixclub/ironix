@@ -1,12 +1,11 @@
-import { gemini, handleAI } from "../../../lib/ai-server"
+import { configuredProvider, handleAI } from "../../../lib/ai-server"
 export async function POST(request: Request) {
-  const key = process.env.GEMINI_API_KEY
-  return handleAI(request, "mentor", key ? gemini(key) : undefined)
+  return handleAI(request, "mentor", configuredProvider(process.env.IRONIX_AI_PROVIDER))
 }
 
 export async function GET() {
   return Response.json(
-    { enabled: !!process.env.GEMINI_API_KEY },
+    { enabled: !!configuredProvider(process.env.IRONIX_AI_PROVIDER) },
     { headers: { "Cache-Control": "private, no-store" } },
   )
 }

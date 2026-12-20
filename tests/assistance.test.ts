@@ -3,10 +3,10 @@ import assert from "node:assert/strict"
 import sharp from "sharp"
 import { catalog } from "../lib/catalog"
 import { guides } from "../lib/guides"
-import { gemini, handleAI } from "../lib/ai-server"
+import { gemini, handleAI, ollama, configuredProvider } from "../lib/ai-server"
 import { type AIProvider, empty } from "../lib/model"
 import { movement } from "../lib/training"
-import { answer, taskReason } from "../lib/mentor"
+import { answer, taskReason, localReply } from "../lib/mentor"
 import { localTopic, painMessage, estimateSchema } from "../lib/assistance"
 const food = {
   status: "food" as const,
@@ -172,4 +172,40 @@ test("duplicate in-flight requests are isolated by client and rate limited", asy
   for (let i = 0; i < 14; i++)
     assert.equal((await handleAI(req(q, { client }), "mentor", fake)).status, 200)
   assert.equal((await handleAI(req(q, { client }), "mentor", fake)).status, 429)
+})
+
+test("local questions prioritize pain, explicit constraints and the actual assignment", () => {
+  assert.equal(localReply("bench", "При боли как добавить кг?"), painMessage)
+  assert.match(localReply("bench", "Как установить сиденье?")!, /модель неизвестна/)
+  assert.match(localReply("bench", "Почему такой вес?")!, /нет задания/)
+  assert.match(localReply("bench", "Не смог выполнить все повторения")!, /реальные повторения/)
+  assert.match(localReply("bench", "Чем заменить?", undefined, false, ["Жим"])!, /Жим/)
+  assert.equal(localReply("bench", "Какой сегодня месяц?"), undefined)
+})
+test("server model selection is opt-in, loopback-only with structured validated output", async () => {
+  assert.equal(configuredProvider("gemini"), undefined)
+  assert.equal(configuredProvider(undefined), undefined)
+  const provider = ollama(async (url, init) => {
+    assert.equal(url, "http://127.0.0.1:11434/api/chat")
+    assert.equal(init?.redirect, "error")
+    const body = JSON.parse(String(init?.body))
+    assert.ok(body.format.properties)
+    const image = body.messages[1].images?.[0]
+    if (image) assert.equal(image, "AQID")
+    return Response.json({
+      done: true,
+      message: { content: JSON.stringify(image ? food : { topics: ["start"] }) },
+    })
+  })
+  const signal = new AbortController().signal
+  assert.deepEqual(await provider.consult({ id: "bench", question: "Как начать?" }, signal), {
+    topics: ["start"],
+  })
+  assert.deepEqual(await provider.analyzeFood(Buffer.from([1, 2, 3]), signal), food)
+  await assert.rejects(
+    ollama(async () => Response.json({ done: true, message: { content: "{}" } })).consult(
+      { id: "bench", question: "test" },
+      signal,
+    ),
+  )
 })

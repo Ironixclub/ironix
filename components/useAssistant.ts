@@ -3,11 +3,11 @@ import type { ZodType } from "zod"
 import { modelErrors } from "@/lib/assistance"
 
 let clientId = ""
-export function useAssistant() {
+export function useAssistant(probe = true) {
   const [disabled, disable] = useState(false)
   useEffect(() => {
     const ctrl = new AbortController()
-    if (navigator.onLine)
+    if (probe && navigator.onLine)
       void fetch("/api/mentor?status=1", {
         credentials: "omit",
         cache: "no-store",
@@ -19,7 +19,7 @@ export function useAssistant() {
         })
         .catch(() => {})
     return () => ctrl.abort()
-  }, [])
+  }, [probe])
   const current = useRef<AbortController | null>(null)
   const [busy, waiting] = useState(false),
     [error, warn] = useState("")

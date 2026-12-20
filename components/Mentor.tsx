@@ -141,7 +141,7 @@ export function MentorBody({ id, settings, m, station, alternatives }: Context) 
   const [messages, set] = useState<Message[]>([])
   const [input, edit] = useState("")
   const [pending, offer] = useState("")
-  const ai = useAssistant()
+  const ai = useAssistant(!!pending)
   const blocked = !!(settings?.blocked?.includes(id) || m?.pain)
   const g = guides[id]
   const questions: [string, Topic[]][] = [

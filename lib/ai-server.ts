@@ -49,14 +49,56 @@ async function readBytes(body: ReadableStream<Uint8Array> | null, limit: number)
   }
   return Buffer.concat(chunks)
 }
-export function gemini(key: string, transport: typeof fetch = fetch): AIProvider {
+export function gemini(key: string, transport: typeof fetch = fetch) {
+  return provider("gemini", transport, key)
+}
+export function ollama(transport: typeof fetch = fetch) {
+  return provider("ollama", transport)
+}
+export function configuredProvider(name: string | undefined) {
+  return name === "ollama" ? ollama() : undefined
+}
+
+function provider(kind: "ollama" | "gemini", transport: typeof fetch, key = ""): AIProvider {
   async function generate(
     system: string,
-    parts: unknown[],
+    parts: { text?: string; inlineData?: { mimeType: string; data: string } }[],
     schema: unknown,
     limit: number,
     signal: AbortSignal,
   ) {
+    if (kind === "ollama") {
+      const response = await transport("http://127.0.0.1:11434/api/chat", {
+        method: "POST",
+        cache: "no-store",
+        redirect: "error",
+        signal,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          model: "qwen3-vl:4b",
+          stream: false,
+          format: schema,
+          options: { temperature: 0, num_predict: limit },
+          messages: [
+            { role: "system", content: system },
+            {
+              role: "user",
+              content: parts[0].text ?? "Определи блюдо на фотографии.",
+              images: parts[0].inlineData ? [parts[0].inlineData.data] : undefined,
+            },
+          ],
+        }),
+      })
+      if (!response.ok) throw response.status === 429 ? new Fault("quota", 429) : new Fault("api", 502)
+      const bytes = await readBytes(response.body, 32768)
+      try {
+        const value = JSON.parse(bytes.toString())
+        if (value.done !== true || value.done_reason === "length") throw Error()
+        return JSON.parse(value.message.content)
+      } catch {
+        throw new Fault("invalid", 502)
+      }
+    }
     const r = await transport(
       "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent",
       {

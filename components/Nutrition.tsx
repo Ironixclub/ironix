@@ -63,8 +63,17 @@ export function Nutrition({ settings, rows, today, save, setGoals }: Props) {
     personal = adult(p.age) && !!p.name
   const targets = personal ? settings.nutritionGoals : undefined
   const [date, select] = useState(today)
-  const [editor, open] = useState<Meal | "new" | "manual" | "photo" | Estimate>()
+  const [editor, open] = useState<Meal | { copy: Meal } | "new" | "manual" | "photo" | Estimate>()
   const [prefs, show] = useState(false)
+  const yesterday = add(date, -1)
+  const recent = rows
+    .filter((m): m is Meal => !("deleted" in m) && m.date <= date)
+    .sort(
+      (a, b) =>
+        Number(b.date === yesterday) - Number(a.date === yesterday) ||
+        b.date.localeCompare(a.date) ||
+        b.time.localeCompare(a.time),
+    )
   const list = mealsFor(rows, date)
   const { result, incomplete } = totalsFor(list)
   const dated = local(date).toLocaleDateString("ru-RU", {
@@ -194,13 +203,38 @@ export function Nutrition({ settings, rows, today, save, setGoals }: Props) {
             Ввести вручную
             <ChevronRight />
           </button>
+          {recent.length > 0 && (
+            <details open>
+              <summary>Повторить блюдо</summary>
+              {recent.slice(0, 30).map((m) => (
+                <button key={m.id} className="mealLine" onClick={() => open({ copy: m })}>
+                  <span>
+                    <b>{m.name}</b>
+                    <small>
+                      {m.date === yesterday ? "За предыдущий день" : m.date} · {portion(m)}
+                    </small>
+                  </span>
+                  <Plus size={20} />
+                </button>
+              ))}
+            </details>
+          )}
         </Modal>
       ) : editor === "photo" ? (
         <FoodPhoto close={() => open(undefined)} manual={() => open("manual")} accept={open} />
       ) : (
         editor && (
           <MealForm
-            original={typeof editor === "object" && "id" in editor ? editor : undefined}
+            repeat={typeof editor === "object" && "copy" in editor}
+            original={
+              typeof editor === "object"
+                ? "id" in editor
+                  ? editor
+                  : "copy" in editor
+                    ? editor.copy
+                    : undefined
+                : undefined
+            }
             estimate={typeof editor === "object" && "status" in editor ? editor : undefined}
             date={date}
             close={() => open(undefined)}
@@ -292,12 +326,14 @@ function readings(m?: Meal) {
   ) as Record<Metric, Reading>
 }
 function MealForm({
+  repeat,
   original,
   estimate,
   date,
   close,
   save,
 }: {
+  repeat?: boolean
   original?: Meal
   estimate?: Estimate
   date: string
@@ -361,7 +397,7 @@ function MealForm({
         "Проверьте КБЖУ. Укажите неотрицательные числа до трёх знаков после запятой или оставьте поля пустыми.",
       )
     const parsed = mealSchema.safeParse({
-      ...mealIdentity(original),
+      ...mealIdentity(repeat ? undefined : original),
       date: f.get("date"),
       time: f.get("time"),
       name: f.get("name"),
@@ -379,7 +415,15 @@ function MealForm({
   }
   return (
     <Modal
-      title={original ? "Изменить запись" : estimate ? "Проверьте оценку" : "Записать еду"}
+      title={
+        repeat
+          ? "Повторить блюдо"
+          : original
+            ? "Изменить запись"
+            : estimate
+              ? "Проверьте оценку"
+              : "Записать еду"
+      }
       close={close}
     >
       <form
@@ -562,11 +606,11 @@ function MealForm({
         <div className="measureGrid">
           <label>
             Дата
-            <input type="date" name="date" defaultValue={original?.date ?? date} />
+            <input type="date" name="date" defaultValue={repeat ? date : (original?.date ?? date)} />
           </label>
           <label>
             Время
-            <input type="time" name="time" defaultValue={original?.time ?? time} />
+            <input type="time" name="time" defaultValue={repeat ? time : (original?.time ?? time)} />
           </label>
         </div>
         <label>
@@ -580,9 +624,12 @@ function MealForm({
         </label>
         {error && <small role="alert">{error}</small>}
         {!confirm && (
-          <button className="primary">{original ? "Сохранить изменения" : "Сохранить еду"}</button>
+          <button className="primary">
+            {original && !repeat ? "Сохранить изменения" : "Сохранить еду"}
+          </button>
         )}
-        {original &&
+        {!repeat &&
+          original &&
           (confirm ? (
             <>
               <b>Удалить запись из дневника?</b>
