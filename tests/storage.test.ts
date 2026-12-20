@@ -13,6 +13,10 @@ import {
   clearDeviceCache,
   entries,
   readSetupDraft,
+  saveLocal,
+  readTiles,
+  readTemplates,
+  readUnits,
   saveSetupDraft,
   clearSetupDraft,
 } from "../lib/storage"
@@ -60,7 +64,13 @@ test("station-scoped approval keys stay compatible with database constraint", ()
   assert.equal(approvalRecordKey(legacy), "approval:bench")
   assert.ok(validRecord("approval:bench", legacy))
 
-  const scoped = { workout: "w2", exercise: "bench", kg: 52.5, stationId: "st-4", loadMode: "machine_stack" as const }
+  const scoped = {
+    workout: "w2",
+    exercise: "bench",
+    kg: 52.5,
+    stationId: "st-4",
+    loadMode: "machine_stack" as const,
+  }
   const scopedKey = approvalRecordKey(scoped)
   assert.equal(scopedKey, "approval:bench--st-4--machine-stack")
   assert.match(scopedKey, /^approval:[0-9a-zA-Z-]+$/)
@@ -246,6 +256,65 @@ test("setup draft is stored separately per user and cleared only on explicit res
     // Corrupt draft safely yields null
     values.set("ironix-v1:guest:setup-draft", "{broken")
     assert.equal(readSetupDraft("guest"), null)
+  } finally {
+    if (original) Object.defineProperty(globalThis, "localStorage", original)
+    else Reflect.deleteProperty(globalThis, "localStorage")
+  }
+})
+
+test("legacy meals, owner isolation, optional references and template preferences round-trip", () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage")
+  const values = new Map<string, string>()
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (k: string) => values.get(k) ?? null,
+      setItem: (k: string, v: string) => values.set(k, v),
+      removeItem: (k: string) => values.delete(k),
+    },
+  })
+  try {
+    const date = "2026-12-17"
+    const profile = { ...starter(date), name: "Тест", age: 31, weight: 70, height: 170, elbow: true }
+    const meal = {
+      id: crypto.randomUUID(),
+      name: "Каша",
+      time: "09:15",
+      date,
+      unit: "g" as const,
+      amount: 113,
+      values: { protein: 10.25 },
+      per100: true,
+      ingredients: [],
+      created: 1,
+      updated: 1,
+      estimate: false,
+    }
+    const data = { ...empty(), settings: { profile, archive: [], pauses: [] }, meals: [meal] }
+    const legacy = { data, pending: [] }
+    const template = { key: "a", title: "Тест", items: [{ id: "bench", sets: 3, rest: 90 }] }
+    for (const owner of ["guest", "test-a"]) {
+      save(owner, legacy)
+      saveLocal(owner, "templates", [template])
+      saveLocal(owner, "tiles", ["volume", "sets"])
+      saveLocal(owner, "units", "t")
+      assert.deepEqual(read(owner, date).data, data)
+      assert.deepEqual(readTemplates(owner), [template])
+      assert.deepEqual(readTiles(owner), ["volume", "sets"])
+      assert.equal(readUnits(owner), "t")
+    }
+    assert.deepEqual(readTemplates("test-b"), [])
+    assert.equal(read("test-b", date).data.meals, undefined)
+    assert.equal(readUnits("test-b"), "kg")
+    const changed = { ...data.settings, profile: { ...profile, sex: "male", buildView: "m1" } }
+    assert.ok(validRecord("settings", changed))
+    assert.ok(!validRecord("settings", { ...changed, profile: { ...changed.profile, sex: "other" } }))
+    assert.ok(validRecord("meal:" + meal.id, meal))
+    assert.deepEqual(
+      decodeSnapshot(JSON.stringify({ ...legacy, data: { ...data, settings: changed } }))?.data
+        .settings,
+      changed,
+    )
   } finally {
     if (original) Object.defineProperty(globalThis, "localStorage", original)
     else Reflect.deleteProperty(globalThis, "localStorage")

@@ -17,7 +17,7 @@ const button = (name) => page.getByRole("button", { name, exact: true }).first()
 const click = (name) => button(name).click()
 const choose = (i, name) =>
   page.locator(".choiceRail").nth(i).getByRole("button", { name, exact: true }).click()
-const planned = "Записать · 20 кг × 10"
+const planned = "Выполнил 20 кг × 10"
 
 async function shot(name) {
   await page.waitForTimeout(140)
@@ -181,6 +181,7 @@ try {
   // Test ResultSheet, plan immutability, feedback, edit without resetting rest
   await reset()
   await click("Другой результат")
+  await shot("v2-alternate")
   await choose(1, "8")
   await click("Сохранить 20 кг × 8")
   assert.equal((await item()).sets[0].reps, "8")

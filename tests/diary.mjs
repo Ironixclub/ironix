@@ -28,27 +28,23 @@ try {
     await navigator.serviceWorker.ready
   })
 
-  // Free-beta boundary: nutrition, photo upload and AI chat entry points are hidden
-  assert.equal(await page.getByRole("button", { name: "Питание", exact: true }).count(), 0)
-  assert.equal(await page.getByRole("button", { name: "Добавить еду", exact: true }).count(), 0)
-
-  // Open exercise catalog via План and verify offline instructions without model/network
-  await click("План")
-  await click("Каталог")
+  await click("Питание")
+  await click("Добавить еду")
+  await click("Ввести вручную")
+  await page.locator(".mealForm").waitFor()
+  await click("Закрыть")
+  await click("Упражнения")
   await page.getByLabel("Поиск", { exact: true }).fill("жим от груди в тренажёре")
-  await page.locator("dialog .list .item").first().click()
-  await click("Инструкция и разбор")
-  await page.getByText("работает офлайн без ИИ").waitFor()
-  assert.equal(await page.locator(".askLine").count(), 0)
+  await page.locator(".list .item").first().click()
+  await page.getByText("локальная справка").waitFor()
+  assert.equal(await page.locator(".askLine").count(), 1)
   await click("Как настроить?")
   await page.locator(".guideAnswer").waitFor()
-  await click("Закрыть")
-  await click("Закрыть")
   await click("Закрыть")
 
   // Verify offline mode during active workout keeps instructions fully working
   await context.setOffline(true)
-  await click("Сводка")
+  await click("Главная")
   await click("Свободная тренировка")
   await click("Всё хорошо")
   await click("Начать сразу")
@@ -76,7 +72,7 @@ try {
     ),
   )
   assert.deepEqual(errors, [])
-  console.log("Free-beta boundaries (nutrition/photo/AI hidden) and offline exercise instructions passed")
+  console.log("Diary access and offline exercise instructions passed")
 } finally {
   await browser.close()
 }

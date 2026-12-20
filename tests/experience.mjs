@@ -38,7 +38,7 @@ try {
   await page.getByText("Локальный режим").waitFor()
   await screen("welcome")
   await click("Попробовать без аккаунта")
-  await click("Составить план")
+  await click("Настроить план")
 
   await page.getByLabel("Имя", { exact: true }).fill("Тест")
   await page.locator("#setup-age").fill("29")
@@ -72,7 +72,7 @@ try {
   await page.getByText(/Обнаружено ограничение расписания/).waitFor()
   await click("Далее")
   await page.getByRole("heading", { name: "Первая неделя", level: 1 }).waitFor()
-  await page.getByRole("button", { name: /Сначала пройти замер весов/ }).click()
+  await page.getByRole("button", { name: /Пройти калибровочную тренировку/ }).click()
   await click("Всё хорошо")
   await click("Начать сразу")
 

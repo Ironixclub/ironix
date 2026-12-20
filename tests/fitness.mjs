@@ -42,7 +42,7 @@ try {
   await tap("Попробовать без аккаунта")
   await page.waitForLoadState("networkidle")
   const nav = page.locator(".bottomNav")
-  assert.equal(await nav.locator("button").count(), 2)
+  assert.equal(await nav.locator("button").count(), 5)
   for (const [width, height] of [
     [320, 568],
     [375, 812],
@@ -53,8 +53,8 @@ try {
     await page.setViewportSize({ width, height })
     await shot("summary-" + width)
     const rect = await nav.boundingBox()
-    assert.ok(rect.height >= 62 && rect.height <= 66)
-    assert.ok(Math.abs(rect.width - Math.min(width * 0.78, 390)) < 2)
+    if(width<960){assert.ok(rect.height>=60&&rect.height<=82);assert.ok(rect.width<=width&&rect.width>=width-20)}
+    else assert.ok(rect.height===height&&rect.width>=180&&rect.width<=260)
   }
   const avatar = await btn("Открыть профиль").boundingBox()
   await page.evaluate(() => scrollTo(0, 250))
@@ -62,8 +62,8 @@ try {
   const scroll = await page.evaluate(() => scrollY)
   assert.equal((await btn("Открыть профиль").boundingBox()).x, avatar.x)
   await drag("[data-route=home]", "[data-route=workouts]")
-  await btn("Создать тренировку").waitFor()
-  await btn("Тренировка").press("ArrowLeft")
+  await btn("Своя тренировка").waitFor()
+  await btn("Тренировки").press("ArrowLeft")
   await btn("Изменить сводку").waitFor()
   assert.equal(await page.evaluate(() => scrollY), scroll)
   await tap("Изменить сводку")
@@ -81,8 +81,8 @@ try {
   await tap("Стандартный набор")
   await tap("Отмена")
   assert.deepEqual(await order(), ["rings", "time", "volume", "streak"])
-  await tap("Тренировка")
-  await tap("Создать тренировку")
+  await tap("Тренировки")
+  await tap("Своя тренировка")
   await page.getByLabel("Название", { exact: true }).fill("Мой сплит")
   for (const exercise of ["Тяга верхнего блока", "Жим штанги лёжа"]) {
     await tap("Упражнение")
@@ -116,9 +116,9 @@ try {
   assert.equal(draft.planned, undefined)
   assert.equal(draft.items[0].sets[0].kg, "42.5")
   assert.equal(draft.items[0].target.rest, 75)
-  await page.locator(".stepperBox input").first().fill("42.5")
+  await page.locator(".assignment .prescription strong").getByText("42,5 кг × 9").waitFor()
   for (let i = 0; i < 3; i++) {
-    await tap("Записать · 42,5 кг × 9")
+    await tap("Выполнил 42,5 кг × 9")
     if (!i) await shot("custom-rest")
     if (i < 2) await tap("Пропустить отдых")
   }
@@ -129,7 +129,7 @@ try {
   await tap("Пауза занятия")
   const frozen = (await read()).draft
   await tap("Свернуть")
-  await tap("Тренировка")
+  await tap("Тренировки")
   await tap("Изменить")
   await page.getByLabel("Название", { exact: true }).fill("Завтра")
   await tap("Сохранить")
@@ -158,13 +158,13 @@ try {
   await tap("Время")
   assert.equal(await page.getByLabel("Показатель", { exact: true }).inputValue(), "time")
   await tap("30 дней")
-  await tap("Сводка")
+  await tap("Главная")
   await page.evaluate(() => {
     document.documentElement.style.fontSize = "20px"
     scrollTo(0, 0)
   })
   await shot("large-text")
-  await tap("Тренировка")
+  await tap("Тренировки")
   await shot("large-workouts")
   assert.deepEqual(errors, [])
   console.log("Fitness tabs, drag, template snapshot, pause and offline recovery passed")

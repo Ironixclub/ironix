@@ -30,6 +30,7 @@ try {
     await caches.open("ironix-shell-4")
     await caches.open("ironix-shell-5")
     await caches.open("ironix-shell-7")
+    await caches.open("ironix-shell-9")
     await caches.open("other-app")
   })
   await page.goto(base)
@@ -47,6 +48,7 @@ try {
         !(await caches.has("ironix-shell-3")) &&
         !(await caches.has("ironix-shell-4")) &&
         !(await caches.has("ironix-shell-7")) &&
+        !(await caches.has("ironix-shell-9")) &&
         !!(await caches.match("/fitness/exercises/bench.svg")) &&
         !!(await caches.match("/gear-machines.webp")) &&
         !!(await caches.match("/movement-detail.webp")) &&
@@ -109,7 +111,7 @@ try {
       await click("Сохранить 30 кг × 12")
     } else {
       await click("Пропустить отдых")
-      await click("Записать · 30 кг × 12")
+      await click("Выполнил 30 кг × 12")
     }
     await field("Запас " + n).selectOption("3")
     await click("Легко")
@@ -153,7 +155,7 @@ try {
   await field("Талия, см").fill("70")
   await click("Сохранить замеры")
 
-  await click("Сводка")
+  await click("Главная")
   await click("План")
   await click("Свободная")
   await click("Всё хорошо")

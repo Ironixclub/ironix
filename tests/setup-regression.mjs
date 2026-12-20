@@ -21,7 +21,7 @@ try {
   // === Test A: Setup draft loss regression (avatar overlay, reload, separate storage, edit existing plan) ===
   await page.goto(base)
   await click("Попробовать без аккаунта")
-  await click("Составить план")
+  await click("Настроить план")
 
   await page.getByLabel("Имя", { exact: true }).fill("Артём")
   await page.locator("#setup-age").fill("29")
@@ -74,7 +74,7 @@ try {
   await page.getByText("Если ограничений нет, просто нажмите «Далее».").waitFor()
   await click("Далее")
   await page.getByRole("heading", { name: "Первая неделя", level: 1 }).waitFor()
-  await click("Сохранить и открыть план")
+  await click("Определить веса во время тренировок")
 
   // Setup draft is cleared after successful save
   await page.getByText("Привет, Артём").waitFor()
@@ -101,7 +101,7 @@ try {
   await click("Начать тренировку")
   await click("Всё хорошо")
   await click("Начать сразу")
-  await page.getByText("подберите комфортный вес с запасом 2–3 повтора").waitFor()
+  await page.getByText("Комфортный вес без максимума").waitFor()
   await btn("Пропустить замер").waitFor()
 
   // Record Set 1 via first measurement
@@ -118,7 +118,7 @@ try {
   await page.locator("#kg0").fill("35")
   await click("Сохранить 35 кг × 8")
   await click("Пропустить отдых")
-  await btn("Записать · 35 кг × 8").waitFor()
+  await btn("Выполнил 35 кг × 8").waitFor()
 
   // Double-tap protection: rapid double click logs EXACTLY 1 set (total 2 sets, zero duplicates)
   await page.waitForTimeout(400)

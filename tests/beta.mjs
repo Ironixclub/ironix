@@ -51,11 +51,11 @@ try {
   assert.equal(await page.getByText("Пауза программы").count(), 0)
   await click("Попробовать без аккаунта")
 
-  // 2. Deliberate guest start: "Составить план" + "Свободная тренировка" + 2-tab bottom nav without Club
-  await btn("Составить план").waitFor()
+  // 2. Deliberate guest start: "Настроить план" + "Свободная тренировка" + five-tab bottom nav without Club
+  await btn("Настроить план").waitFor()
   await btn("Свободная тренировка").waitFor()
-  assert.equal(await page.locator(".bottomNav button").count(), 2)
-  assert.equal(await page.getByRole("button", { name: "Питание", exact: true }).count(), 0)
+  assert.equal(await page.locator(".bottomNav button").count(), 5)
+  assert.equal(await page.getByRole("button", { name: "Питание", exact: true }).count(), 1)
   assert.equal(await page.getByRole("button", { name: "Клуб", exact: true }).count(), 0)
 
   // Verify read-only demo preview does NOT write fake data
@@ -101,7 +101,7 @@ try {
   await click("Далее")
   // Preview Week 1
   await page.getByRole("heading", { name: "Первая неделя", level: 1 }).waitFor()
-  await click("Сохранить и открыть план")
+  await click("Определить веса во время тренировок")
 
   // 4. Home ("Сегодня") — handoff screenshot
   await page.getByText("Привет, Артём").waitFor()
@@ -119,10 +119,10 @@ try {
   await page.locator(".coach").waitFor()
   assert.equal(await page.locator(".bottomNav").count(), 0)
 
-  // Verify "?" offline instruction opens with zero AI chat input
+  // Verify "?" offline instruction opens with local questions
   await page.getByRole("button", { name: "Инструкция", exact: true }).click()
-  await page.getByText("работает офлайн без ИИ").waitFor()
-  assert.equal(await page.locator(".askLine").count(), 0)
+  await page.getByText("локальная справка").waitFor()
+  assert.equal(await page.locator(".askLine").count(), 1)
   await click("Как выполнять?")
   await page.locator(".guideAnswer").waitFor()
   await click("Закрыть")
@@ -161,16 +161,18 @@ try {
   await page.locator(".coach").waitFor()
   await context.setOffline(false)
 
-  // Skip rest, test inline stepper & one-tap logging (with double-tap lock)
+  // Skip rest, test result controls & one-tap logging (with double-tap lock)
   if ((await btn("Пропустить отдых").count()) > 0) await click("Пропустить отдых")
-  await page.getByRole("button", { name: "Увеличить повторения", exact: true }).click()
-  await page.getByRole("button", { name: "Уменьшить повторения", exact: true }).click()
+  await click("Другой результат")
+  await page.getByRole("button", { name: "Увеличить Повторения", exact: true }).click()
+  await page.getByRole("button", { name: "Уменьшить Повторения", exact: true }).click()
+  await click("Закрыть")
   await page.locator(".sessionDock .primary").click()
   await page.getByText("Отдых между подходами").waitFor()
 
   // Test undo resets the second set cleanly
   await click("Отменить")
-  await btn("Записать · 40 кг × 10").waitFor()
+  await btn("Выполнил 40 кг × 10").waitFor()
 
   // Switch station mid-session preserves first logged set and asks fresh weight on new station
   await click("Общая станция")
@@ -196,11 +198,11 @@ try {
   await click("Прогресс")
   await page.getByRole("heading", { name: "История", exact: true }).waitFor()
   await click("7 дней")
-  await page.getByText("Тренажёр №4").count()
+  assert.ok((await state()).data.settings.stations.some(station=>station.label==="Тренажёр №4"))
   await checkWidth(390, 844, "progress")
 
   // Check Plan screen with future day override & catalog
-  await click("Сводка")
+  await click("Главная")
   await click("План")
   await page.getByText("4 недели").first().waitFor()
   await click("Каталог")

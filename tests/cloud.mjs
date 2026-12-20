@@ -98,15 +98,15 @@ try {
   await page.getByLabel("Электронная почта").fill(userA.email)
   await page.getByLabel("Пароль").fill("StrongPass123")
   await page.locator("form button.primary").click()
-  await btn("Составить план").waitFor()
+  await btn("Настроить план").waitFor()
 
-  await click("Составить план")
+  await click("Настроить план")
   await page.getByLabel("Имя", { exact: true }).fill("Алиса")
   await page.locator("#setup-age").fill("27")
   await page.locator("#setup-height").fill("168")
   await page.locator("#setup-weight").fill("60")
   for (let i = 0; i < 6; i++) await click("Далее")
-  await click("Сохранить и открыть план")
+  await click("Определить веса во время тренировок")
   await page.getByText("Привет, Алиса").waitFor()
 
   await click("Изменить сводку")
@@ -114,10 +114,11 @@ try {
   await click("Готово")
   assert.equal(await page.locator('[data-tile="time"]').count(),0)
   if(process.env.TEST_CLUB){
+    await click("Открыть профиль")
     await click("Друзья")
     await click("Пригласить друга")
     await btn("Создать код").waitFor()
-    await click("Сводка")
+    await click("Главная")
   }
   // 4. Verify sync error banner + manual retry
   failSync = true
@@ -136,9 +137,11 @@ try {
   await page.getByLabel("Электронная почта").fill(userB.email)
   await page.getByLabel("Пароль").fill("StrongPass123")
   await page.locator("form button.primary").click()
-  await btn("Составить план").waitFor()
+  await btn("Настроить план").waitFor()
   await page.locator('[data-tile="time"]').waitFor()
+  await click("Открыть профиль")
   assert.equal(await btn("Друзья").count(),0)
+  await click("Закрыть")
   assert.equal(await page.getByText("Алиса").count(), 0, "User B must never see User A data")
 
   assert.deepEqual(errors, [])
