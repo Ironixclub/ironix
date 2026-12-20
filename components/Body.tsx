@@ -67,7 +67,7 @@ export function Body({ selected, secondary = [], toggle, zoom = false, danger = 
                         : active
                           ? danger
                             ? "var(--color-ember)"
-                            : "var(--lime)"
+                            : "var(--ix-accent)"
                           : secondary.includes(muscle)
                             ? "#9ca7b5"
                             : "#636e7b"

@@ -1,4 +1,4 @@
-import { GuideDetails, Mentor } from "./Mentor"
+import { MentorBody } from "./Mentor"
 import type { Movement } from "@/lib/model"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { X, ChevronRight, Search, Check, Plus, ArrowRightLeft } from "lucide-react"
@@ -6,7 +6,6 @@ import { goals, catalog, exercise, groups, muscles, gear, levels, type Muscle } 
 import { type Target, type Workout, type Data, dateLabel, countExercises } from "@/lib/model"
 import { allowed, secondaryExcluded } from "@/lib/program"
 import { baseline, pair, working, last } from "@/lib/training"
-import { resolveExerciseMedia } from "@/lib/media"
 import gearArt from "@/lib/gear-art.json"
 import details from "@/lib/movement-detail.json"
 import atlas from "@/lib/illustrations.json"
@@ -248,7 +247,6 @@ export function Details({
   exclude?: string[]
   choose?: (id: string) => void
 }) {
-  const [mentor, ask] = useState(false)
   const [current, set] = useState(id),
     e = exercise(current),
     w = last(data.history, current)
@@ -265,10 +263,6 @@ export function Details({
   return (
     <Modal title="Об упражнении" close={close}>
       <div key={current} className="stack" ref={scrollToTitle}>
-        <div className="illustration">
-          <Illustration id={current} />
-          <Body selected={[e.main]} secondary={e.secondary} />
-        </div>
         <div>
           <h2>{e.name}</h2>
           <small>
@@ -280,18 +274,6 @@ export function Details({
             {target.sets} × {target.low}–{target.high} повт. · Отдых {target.rest} с · Запас{" "}
             {target.rir} повт.
           </div>
-        )}
-        <button className="secondary" onClick={() => ask(true)}>
-          Инструкция и разбор
-        </button>
-        {mentor && (
-          <Mentor
-            key={current}
-            id={current}
-            settings={data.settings}
-            m={id === current ? movement : undefined}
-            close={() => ask(false)}
-          />
         )}
         {planTitle && current === id && profile && (
           <details className="technique">
@@ -326,15 +308,17 @@ export function Details({
             .
           </div>
         )}
-        <small>Иллюстрация для поиска упражнения. Технику уточните у тренера.</small>
-        <GuideDetails id={current} />
-        {(() => {
-          const media = resolveExerciseMedia(e)
-          if (media.kind === "media" && media.media.type === "video") {
-            return <video controls poster={media.media.poster} src={media.media.url} />
-          }
-          return null
-        })()}
+        <MentorBody
+          key={current}
+          id={current}
+          settings={data.settings}
+          m={id === current ? movement : undefined}
+          alternatives={alt.map((x) => x.name)}
+        />
+        <details>
+          <summary>Мышцы на карте</summary>
+          <Body selected={[e.main]} secondary={e.secondary} />
+        </details>
         {w && (
           <div>
             <b>Последний раз · {dateLabel(w.date)}</b>

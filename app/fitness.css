@@ -1037,10 +1037,8 @@ main.shell.activeMain {
   }
 }
 @media (max-height: 520px) {
-  .sessionDock:has(.primary) .sessionClock,
-  .sessionDock > small,
-  .sessionDock:has(.primary) .dockSecondary {
-    display: none;
+  .sessionDock:has(.primary) .sessionClock {
+    height: 40px;
   }
   .active:focus-within .sessionDock {
     padding-block: 4px;
@@ -1563,5 +1561,198 @@ select:focus-visible {
       opacity: 1;
       transform: none;
     }
+  }
+}
+
+.coachHeader .exerciseVisual {
+  flex: none !important;
+  display: grid;
+  place-items: center;
+  background: #101113;
+  border-radius: 20px;
+  border: 1px solid var(--edge);
+  overflow: hidden;
+}
+.coachHeader .exerciseVisual .pose {
+  width: clamp(106px, 30vw, 148px);
+  border-radius: 0;
+}
+.coachHeader > button.row {
+  min-width: 0;
+  flex: 1;
+}
+.coachHeader b {
+  font-size: clamp(19px, 5.7vw, 28px);
+  line-height: 1.12;
+  font-weight: 630;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.coachHeader small {
+  font-size: 13px;
+  line-height: 1.35;
+}
+.coachHeader .circle {
+  align-self: flex-start;
+}
+.coach .stationRow .chip {
+  border: 0;
+}
+.assignment {
+  border: 1px solid #f3e7ce40;
+  border-radius: 24px;
+  background:
+    radial-gradient(ellipse 84% 77% at 80% -30%, #edd7b53b, transparent),
+    linear-gradient(130deg, #2d2d2e, #191a1d);
+  padding: 17px 19px;
+  gap: 9px;
+  box-shadow: inset 0 1px #ffffff15;
+}
+.assignment .cue {
+  font-size: 16px;
+  font-weight: 630;
+}
+.assignment .prescription {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 7px 0 12px;
+  border-bottom: 1px solid var(--edge);
+}
+.assignment .prescription strong {
+  font-size: clamp(28px, 9.8vw, 46px);
+  line-height: 1.16;
+  font-weight: 590;
+  letter-spacing: -0.045em;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.assignment small {
+  font-size: 13px;
+  line-height: 1.35;
+  color: #cfccc7;
+}
+.assignment summary {
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 30px;
+  color: var(--ti);
+}
+.assignment p {
+  font-size: 14px;
+}
+.entryNudge,
+.demoOptions {
+  display: flex;
+  align-items: center;
+  background: #ffffff08;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  justify-content: space-between;
+}
+.entryNudge button,
+.demoOptions button {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 13px;
+}
+.demoOptions button {
+  flex: 1;
+  font-size: 13px;
+  padding-inline: 5px;
+}
+.demoOptions button[aria-pressed="true"] {
+  background: #ffffff18;
+  color: var(--ti);
+}
+.demo {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.demo .pose {
+  width: min(100%, 308px);
+  margin: auto;
+}
+.demo video {
+  width: 100%;
+  border-radius: 16px;
+}
+.demoGear {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
+  text-align: center;
+  font-size: 14px;
+}
+.demoGear figure {
+  width: min(100%, 220px);
+}
+.demoGear .gear {
+  width: 100%;
+}
+.guideAnswer {
+  overflow-wrap: anywhere;
+}
+.sessionDock {
+  background: rgb(16 17 19/0.96);
+  border-top: 1px solid var(--edge);
+  border-radius: 24px 24px 0 0;
+}
+.sessionDock .primary span {
+  font: inherit;
+}
+@media (max-height: 700px), (max-width: 359px) {
+  .coachHeader .exerciseVisual .pose {
+    width: 78px;
+  }
+  .coachHeader b {
+    font-size: 18px;
+  }
+  .coachHeader {
+    gap: 6px;
+  }
+  .assignment {
+    padding: 10px 13px;
+    gap: 5px;
+  }
+  .assignment .prescription {
+    padding: 0 0 6px;
+  }
+  .assignment .prescription strong {
+    font-size: 29px;
+  }
+  .assignment small {
+    font-size: 12px;
+  }
+  .sessionDock .primary {
+    min-height: 46px;
+  }
+  .coach {
+    gap: 5px;
+  }
+}
+@media (min-width: 1160px) {
+  main.shell.activeMain {
+    max-width: 1240px;
+  }
+  .workspace .coach {
+    position: relative;
+    max-width: 825px;
+    padding-right: 265px;
+  }
+  .coachHeader .exerciseVisual {
+    position: absolute;
+    right: 0;
+    top: 0;
+  }
+  .coachHeader .exerciseVisual .pose {
+    width: 240px;
+  }
+  .sessionDock {
+    left: 20px;
   }
 }

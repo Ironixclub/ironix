@@ -1,8 +1,8 @@
 import { bodyweight, exercise, gear, muscles } from "./catalog"
 import { guides } from "./guides"
 import type { Movement } from "./model"
-import { goalFor, pair, validEntry } from "./training"
-import { painMessage, type Topic } from "./assistance"
+import { effectiveLoadMode, goalFor, validEntry } from "./training"
+import { localTopic, painMessage, type Topic } from "./assistance"
 
 export function taskReason(m?: Movement) {
   if (!m) return "В каталоге нет задания на подход. Откройте наставника из текущей тренировки."
@@ -24,7 +24,7 @@ export function taskReason(m?: Movement) {
     return (
       "Подход " + n + " без исходного задания. Самостоятельный ввод не подтверждает прибавку." + draft
     )
-  const legacy = pair(m.id) && !m.perDumbbell
+  const legacy = effectiveLoadMode(m) === "unknown"
   const weight =
     g.kg === undefined
       ? "Вес не задан"
@@ -85,4 +85,38 @@ export function answer(id: string, topics: Topic[], m?: Movement, blocked = fals
   }
   for (const key of ["scope", "specific", "plan"] as const) if (topics.includes(key)) return texts[key]
   return [...new Set(topics)].map((k) => texts[k]).join(" ")
+}
+
+/** A question may select a reviewed passage, never author a prescription. */
+export function localReply(
+  id: string,
+  question: string,
+  m?: Movement,
+  blocked = false,
+  alternatives: string[] = [],
+) {
+  const topic = localTopic(question)
+  if (blocked || m?.pain || topic === "pain" || topic === "scope")
+    return answer(id, [topic ?? "scope"], m, blocked)
+  const q = question.toLowerCase().replaceAll("ё", "е")
+  if (/не (смог|могу|получ|выш|хват|успел|сдел|выполн)|слишком тяж/.test(q))
+    return "Запишите реальные повторения через «Другой результат». При необходимости завершите упражнение. Отметьте сложность и запас повторов. Прибавка не нужна."
+  if (/замен|альтернатив|занят/.test(q))
+    return alternatives.length
+      ? "Варианты для той же группы с учётом доступного оборудования: " +
+          alternatives.slice(0, 3).join(", ") +
+          ". В тренировке нажмите «Заменить»."
+      : "Подходящих альтернатив для текущих условий нет."
+  if (topic) return answer(id, [topic], m)
+  if (/настро|сиден|сидуш|высот|спинк|регулир/.test(q)) return answer(id, ["setup", "specific"], m)
+  if (/мышц|работа[ею]т|нагружа/.test(q)) return answer(id, ["muscles"], m)
+  if (/ошиб|нельзя/.test(q)) return answer(id, ["errors"], m)
+  if (
+    /локт|локоти|кист|ладон|колен|стоп/.test(q) &&
+    !guides[id].move.match(/локт|локоти|кист|ладон|колен|стоп/i)
+  )
+    return "Точных указаний для этой детали нет. Уточните у тренера. " + guides[id].move
+  if (/локт|локоти|кист|ладон|колен|стоп|техник|движен|выпол|делать|нача|хват/.test(q))
+    return answer(id, ["start", "move"], m)
+  if (/снаряд|оборуд|инвентар/.test(q)) return answer(id, ["equipment"], m)
 }

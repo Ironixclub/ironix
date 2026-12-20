@@ -18,10 +18,9 @@ import {
   Trash2,
   Undo2,
 } from "lucide-react"
-import { Glyphs } from "./Workouts"
 import { Mentor } from "./Mentor"
 import { SetCard, SetTable, ResultSheet, Feedback, score } from "./SetPanel"
-import { bodyweight, exercise, muscles } from "@/lib/catalog"
+import { bodyweight, exercise, muscles, gear } from "@/lib/catalog"
 import {
   clock,
   type Data,
@@ -263,12 +262,6 @@ export function Active({
     )
   }
 
-  function adjustPending(patch: Partial<RepSet>) {
-    if (pending < 0 || !pendingSet) return
-    const sets = m.sets.map((row, i) => (i === pending ? { ...row, ...patch } : row))
-    edit({ sets })
-  }
-
   function skipPendingSet() {
     if (pending < 0) return
     if (m.sets.every((s) => !s.done) || m.sets.filter((s) => !s.done).length === 1) {
@@ -361,7 +354,6 @@ export function Active({
         </button>
         {m && (
           <button className="link" onClick={() => open("order")}>
-            <Glyphs ids={[m.id]} />
             Упражнение {idx + 1} из {w.items.length}
           </button>
         )}
@@ -438,11 +430,19 @@ export function Active({
           {m && (
             <section className="coach" key={m.id + "-" + (m.stationId ?? idx)}>
               <div className="coachHeader">
+                <button
+                  className="exerciseVisual"
+                  aria-label="Увеличить иллюстрацию и посмотреть оборудование"
+                  onClick={() => open("mentor")}
+                >
+                  <Illustration id={m.id} />
+                </button>
                 <button className="row text-left" onClick={() => open("details")}>
                   <span className="grow">
                     <b>{e.name}</b>
                     <small>
-                      {muscles[e.main]} · запас {m.target.rir} <Info size={13} />
+                      {e.equipment.map((i) => gear[i]).join(" · ") || muscles[e.main]} · запас{" "}
+                      {m.target.rir} <Info size={13} />
                     </small>
                   </span>
                 </button>
@@ -495,7 +495,7 @@ export function Active({
                         cy="110"
                         r="99"
                         pathLength="100"
-                        stroke="var(--lime)"
+                        stroke="var(--ix-accent)"
                         strokeLinecap="round"
                         transform="rotate(-90 110 110)"
                         strokeDasharray={100 * restFraction + " 100"}
@@ -539,7 +539,7 @@ export function Active({
                   )}
                 </div>
               ) : pendingSet ? (
-                <SetCard m={m} index={pending} disabled={isPausedSession} onAdjust={adjustPending} />
+                <SetCard m={m} index={pending} />
               ) : (
                 <div className="setCard exerciseTotal">
                   <span className="cue">Рабочие подходы</span>
@@ -697,13 +697,13 @@ export function Active({
             <>
               <button
                 className="primary"
-                aria-label={prepared ? "Записать · " + score(pendingSet) : undefined}
+                aria-label={prepared ? "Выполнил " + score(pendingSet) : undefined}
                 onClick={() => (prepared ? record(pending, pendingSet) : input(pending))}
               >
                 {prepared ? (
                   <>
                     <Check />
-                    Записать подход <span>{score(pendingSet)}</span>
+                    Выполнил <span>{score(pendingSet)}</span>
                   </>
                 ) : (
                   "Указать результат"
@@ -1031,7 +1031,14 @@ export function Active({
           id={m.id}
           m={m}
           settings={data.settings}
+          station={stationLabel}
           countdown={countdown}
+          alternatives={alternatives(
+            data,
+            m.id,
+            w.items.map((x) => x.id),
+            w.light,
+          ).map((x) => x.name)}
           close={() => open("")}
         />
       )}

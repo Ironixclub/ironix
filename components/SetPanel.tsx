@@ -15,143 +15,86 @@ const kgText = (value: string | number) => String(value).replace(".", ",")
 export const score = (s: { kg?: string | number; reps: string | number }) =>
   (s.kg !== undefined && s.kg !== "" ? kgText(s.kg) + " кг × " : "") + s.reps
 
-export function SetCard({
-  m,
-  index,
-  onAdjust,
-  disabled,
-}: {
-  m: Movement
-  index: number
-  onAdjust: (patch: Partial<RepSet>) => void
-  disabled: boolean
-}) {
+export function SetCard({ m, index }: { m: Movement; index: number }) {
   const s = m.sets[index],
-    goal = goalFor(m, s)
-  const mode = effectiveLoadMode(m)
-  const own = mode === "bodyweight_extra"
+    goal = goalFor(m, s),
+    mode = effectiveLoadMode(m)
   const work = m.sets.filter((row) => !row.warmup)
   const previous = m.sets.slice(0, index).findLast((row) => row.done && !row.warmup)
-  const first = !s.warmup && goal?.kg === undefined && !previous
   const issue = entryIssue(m, s)
-  const reps = useRef<HTMLInputElement>(null)
-  const caption = s.warmup ? "Разминка" : "Подход " + (work.indexOf(s) + 1) + " из " + work.length
-
+  const recommended =
+    goal?.kg !== undefined &&
+    mode !== "unknown" &&
+    numberOf(s.kg) === goal.kg &&
+    Number(s.reps) === goal.reps
+  const own = mode === "bodyweight_extra"
   return (
-    <div className="setCard">
+    <div className="setCard assignment" key={index}>
       <div className="between">
-        <span className="cue">{caption}</span>
+        <span className="cue">
+          {s.warmup ? "Разминка" : "Подход " + (work.indexOf(s) + 1) + " из " + work.length}
+        </span>
         {!s.warmup && (
           <small>
             {m.target.low}–{m.target.high} повт.
           </small>
         )}
       </div>
-      {first ? (
-        <div className="firstLift">
-          <small>Для первого замера подберите комфортный вес с запасом 2–3 повтора.</small>
-        </div>
-      ) : (
-        !s.warmup && (
-          <div className="targets">
-            {goal?.previous && mode !== "unknown" ? (
-              <span>
-                Прошлый раз — <b>{score(goal.previous)}</b>
-              </span>
-            ) : (
-              previous && (
-                <span>
-                  Предыдущий подход <b>{score(previous)}</b>
-                </span>
-              )
-            )}
-            <span>
-              Цель{" "}
-              <b>{goal?.kg !== undefined ? score(goal) : (goal?.reps ?? m.target.low) + " повт."}</b>
-            </span>
-          </div>
-        )
-      )}
-      <div className="inlineSteppers">
-        {(["kg", "reps"] as const).map((field) => {
-          const kg = field === "kg"
-          const unit = kg ? "вес" : "повторения"
-          const change = (delta: number) => {
-            if (kg) {
-              const next = stepValue(s.kg, "kg", delta * (m.kgStep ?? 1))
-              if (own || numberOf(next) > 0) onAdjust({ kg: next })
-            } else if (/^\d*$/.test(s.reps)) {
-              onAdjust({ reps: String(Math.max(1, Math.min(999, Number(s.reps) + delta))) })
-            }
-          }
-          return (
-            <div className="stepperBox" key={field}>
-              <label>
-                {kg ? (own ? "Доп. вес, кг" : "Вес, кг") : "Повторения"}
-                <input
-                  aria-label={(kg ? weightLabel(m) : "Повторения") + " · " + caption}
-                  ref={kg ? undefined : reps}
-                  inputMode={kg ? "decimal" : "numeric"}
-                  maxLength={kg ? 8 : 3}
-                  disabled={disabled}
-                  className={
-                    s[field].length > 5 ? "longValue" : s[field].length > 3 ? "mediumValue" : ""
-                  }
-                  placeholder="—"
-                  value={kg ? kgText(s.kg) : s.reps}
-                  onFocus={(e) => e.target.select()}
-                  onChange={(e) => onAdjust({ [field]: e.target.value })}
-                  enterKeyHint={kg ? "next" : "done"}
-                  onKeyDown={(e) => {
-                    if (e.key !== "Enter") return
-                    e.preventDefault()
-                    if (kg) reps.current?.focus()
-                    else e.currentTarget.blur()
-                  }}
-                />
-              </label>
-              <div className="stepperControls">
-                <button
-                  type="button"
-                  disabled={disabled || !s[field]}
-                  aria-label={"Уменьшить " + unit}
-                  onClick={() => change(-1)}
-                >
-                  <Minus />
-                </button>
-                <button
-                  type="button"
-                  disabled={disabled}
-                  aria-label={"Увеличить " + unit}
-                  onClick={() => change(1)}
-                >
-                  <Plus />
-                </button>
-              </div>
-            </div>
-          )
-        })}
+      <div className="prescription">
+        <small>
+          {s.warmup
+            ? "Вне рабочего плана"
+            : recommended
+              ? "Рекомендация IRONIX"
+              : issue
+                ? "Комфортный вес без максимума"
+                : "Ваши значения"}
+        </small>
+        <strong>
+          {!issue
+            ? own && numberOf(s.kg) === 0
+              ? "Свой вес × " + s.reps
+              : score(s)
+            : s.warmup
+              ? "Свой результат"
+              : (goal?.reps ?? m.target.low) + " повт."}
+        </strong>
+        <small>
+          {own ? "Дополнительный вес · без отягощения 0 кг" : weightLabel(m).replace(", кг", "")}
+        </small>
       </div>
-      <small className="text-center">
-        {own ? "Доп. вес · без отягощения 0 кг" : weightLabel(m).replace(", кг", "")} · шаг{" "}
-        {kgText(m.kgStep ?? 1)} кг
-      </small>
       {mode === "unknown" ? (
         <small>В старой записи не указан способ ввода веса. Числа не пересчитаны.</small>
       ) : s.warmup ? (
         <small>Не влияет на рабочие веса и рекорды.</small>
       ) : (
-        goal?.source !== "first" && goal?.reason && <small>{goal.reason}</small>
+        <>
+          {goal?.previous ? (
+            <small>
+              Прошлый раз — <b>{score(goal.previous)}</b>
+            </small>
+          ) : previous ? (
+            <small>
+              Предыдущий подход · <b>{score(previous)}</b>
+            </small>
+          ) : null}
+          {goal?.kg !== undefined && !recommended && <small>План · {score(goal)}</small>}
+          {goal?.reason && (
+            <details>
+              <summary>Почему такое задание?</summary>
+              <p>{goal.reason}</p>
+            </details>
+          )}
+        </>
       )}
-      {issue && (s.kg || s.reps) && (!first || s.kg) && (
-        <small role="status" className="fieldError">
-          {issue}
+      {issue && (
+        <small role="status">
+          {s.kg ? issue : "Укажите фактический вес и повторения после подхода."}
         </small>
       )}
     </div>
   )
 }
-
 export function SetTable({
   m,
   index,
@@ -329,6 +272,15 @@ export function ResultSheet({
   const [manual, toggle] = useState(!!entryIssue(m, s) || !!entryIssue(m, value))
   const error = entryIssue(m, value)
   const step = m.kgStep ?? 1
+  function adjust(k: "kg" | "reps", diff: number) {
+    if (k === "reps")
+      change({ reps: String(Math.max(1, Math.min(999, (Number(value.reps) || 0) + diff))) })
+    else {
+      const next = stepValue(value.kg, "kg", diff * step)
+      if (numberOf(next) <= 1500 && (numberOf(next) > 0 || (own && numberOf(next) === 0)))
+        change({ kg: next })
+    }
+  }
   const feedback = s.done && !s.warmup
   const mode = effectiveLoadMode(m)
   const own = mode === "bodyweight_extra"
@@ -382,6 +334,15 @@ export function ResultSheet({
                     choose={(v) => change({ [k]: v })}
                   />
                 )}
+                <div className="entryNudge">
+                  <button type="button" aria-label={"Уменьшить " + label} onClick={() => adjust(k, -1)}>
+                    <Minus size={18} />
+                  </button>
+                  <small>±{kg ? kgText(step) + " кг" : "1"}</small>
+                  <button type="button" aria-label={"Увеличить " + label} onClick={() => adjust(k, 1)}>
+                    <Plus size={18} />
+                  </button>
+                </div>
                 {kg && mode === "per_dumbbell" && !entryIssue(m, { ...value, reps: "1" }) && (
                   <small>2 × {kgText(value.kg)} кг</small>
                 )}
