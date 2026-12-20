@@ -1,5 +1,5 @@
 import { weekStats } from "@/lib/week"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { CalendarDays, Check, ChevronLeft, ChevronRight, LockKeyhole, Plus, Trophy } from "lucide-react"
 import { exercise } from "@/lib/catalog"
 import {
@@ -566,7 +566,17 @@ type Field = keyof typeof fields
 const keys = Object.keys(fields) as Field[]
 const unit = (k: Field) => (k === "weight" ? "кг" : k === "bodyFat" ? "%" : "см")
 
+export type ProgressFilters = {
+  period: number
+  prPeriod: number
+  field: Field
+  month: string
+  search: string
+  mode: string
+}
 export function Progress({
+  initial,
+  remember,
   weekDate,
   plans,
   metric,
@@ -578,22 +588,27 @@ export function Progress({
   report,
   measure,
 }: Pick<HomeProps, "data" | "today" | "configured" | "go" | "start" | "report"> & {
+  initial?: ProgressFilters
+  remember: (filters: ProgressFilters) => void
   metric?: "time" | "volume" | "week"
   weekDate?: string
   plans: Plan[]
   measure: (m: Measurement) => void
 }) {
   const { history, measurements } = data
-  const [period, range] = useState(weekDate ? -1 : 30)
-  const [prPeriod, setPrPeriod] = useState(0)
-  const [search, find] = useState("")
+  const [period, range] = useState(initial?.period ?? (weekDate ? -1 : 30))
+  const [prPeriod, setPrPeriod] = useState(initial?.prPeriod ?? 0)
+  const [search, find] = useState(initial?.search ?? "")
   const [drillKey, setDrillKey] = useState("")
-  const [month, setMonth] = useState(today.slice(0, 7) + "-01"),
-    [field, pick] = useState<Field>("weight"),
+  const [month, setMonth] = useState(initial?.month ?? today.slice(0, 7) + "-01"),
+    [field, pick] = useState<Field>(initial?.field ?? "weight"),
     [show, open] = useState(""),
-    [mode, choose] = useState(metric === "time" ? "time" : "")
+    [mode, choose] = useState(initial?.mode ?? (metric === "time" ? "time" : ""))
   const [issue, setIssue] = useState("")
 
+  useEffect(() => {
+    remember({ period, prPeriod, search, month, mode, field })
+  }, [period, prPeriod, search, month, mode, field, remember])
   const editDay = (date: string) => {
     setIssue("")
     open(date)

@@ -83,6 +83,7 @@ export function answer(id: string, topics: Topic[], m?: Movement, blocked = fals
     scope:
       "Помогу с техникой и текущим заданием. Диагностика, питание и изменение программы здесь недоступны.",
   }
+  if(topics.includes("setup")&&topics.includes("specific")&&!topics.includes("scope"))return texts.setup+" "+specific
   for (const key of ["scope", "specific", "plan"] as const) if (topics.includes(key)) return texts[key]
   return [...new Set(topics)].map((k) => texts[k]).join(" ")
 }

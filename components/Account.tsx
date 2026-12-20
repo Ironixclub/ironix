@@ -46,10 +46,7 @@ export function Welcome({
   return (
     <div className="welcomeEntry">
       <section className="welcomeCard">
-        <div className="welcomeArt" aria-hidden>
-          <img src="/fitness/exercises/press.svg" alt="" />
-        </div>
-        <img className="logo" src="/brand/ironix-white.svg" alt="IRONIX" />
+        <img className="logo" src="/brand/ironix-logo.svg" alt="IRONIX" />
         <div className="stack" style={{ gap: 6 }}>
           <span className="kicker">Бесплатная бета</span>
           <h1>Дневник силовых тренировок</h1>
@@ -140,7 +137,7 @@ export function Auth({
           {backLabel}
         </button>
         <div className="stack" style={{ gap: 4 }}>
-          <img className="logo" src="/brand/ironix-white.svg" alt="IRONIX" />
+          <img className="logo" src="/brand/ironix-logo.svg" alt="IRONIX" />
           <h1>{signup ? "Создать аккаунт" : "Вход"}</h1>
         </div>
         {cloud ? (
@@ -296,7 +293,13 @@ export function Energy({ profile }: { profile: Profile }) {
         </small>
         <label>
           Пол для формулы
-          <select value={sex} onChange={(e) => selectSex(e.target.value)}>
+          <select
+            value={sex}
+            onChange={(e) => {
+              selectSex(e.target.value)
+              confirm(false)
+            }}
+          >
             <option value="">Выберите</option>
             <option value="female">Женский</option>
             <option value="male">Мужской</option>
@@ -304,7 +307,13 @@ export function Energy({ profile }: { profile: Profile }) {
         </label>
         <label>
           Повседневная активность
-          <select value={category} onChange={(e) => selectCategory(e.target.value)}>
+          <select
+            value={category}
+            onChange={(e) => {
+              selectCategory(e.target.value)
+              confirm(false)
+            }}
+          >
             <option value="">Не знаю</option>
             <option value="0">Обычные бытовые дела</option>
             <option value="1">Небольшая</option>
@@ -394,7 +403,7 @@ export function ProfilePage({
 
   return (
     <div className={inOverlay ? "stack" : "profileGrid"}>
-      <img className="profileLogo" src="/brand/ironix-white.svg" alt="IRONIX" />
+      <img className="profileLogo" src="/brand/ironix-logo.svg" alt="IRONIX" />
       <div className="profileLinks">
         {configured &&
           p &&
@@ -435,6 +444,12 @@ export function ProfilePage({
           Единицы измерения<span>{units === "kg" ? "кг, см" : "кг, см · объём в т"}</span>
           <ChevronRight />
         </button>
+        {friends && (
+          <button onClick={() => go("club")}>
+            Друзья
+            <ChevronRight />
+          </button>
+        )}
         <button onClick={() => open("privacy")}>
           Конфиденциальность
           <ChevronRight />

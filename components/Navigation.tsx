@@ -12,21 +12,21 @@ const routes = [
   ["progress", "Прогресс", ChartNoAxesCombined],
 ] as const
 export function Navigation({ view, go }: { view: string; go: (s: Screen) => void }) {
-  const current = routes.findIndex((r) => r[0] === (view === "plan" ? "workouts" : view))
+  const current = routes.findIndex(
+    (r) => r[0] === (view === "report" ? "progress" : view === "plan" ? "workouts" : view),
+  )
   const [pos, set] = useState<number>()
   const tracking = useRef<{ id: number; x: number; y: number; dragged: boolean } | null>(null)
   const skip = useRef(false)
   function position(e: PointerEvent<HTMLElement>) {
-    const r = e.currentTarget.getBoundingClientRect()
-    return Math.max(
-      0,
-      Math.min(
-        routes.length - 1,
-        (r.height > r.width ? (e.clientY - r.top) / r.height : (e.clientX - r.left) / r.width) *
-          routes.length -
-          0.5,
-      ),
+    const [first, second] = Array.from(e.currentTarget.querySelectorAll("button")).map((button) =>
+      button.getBoundingClientRect(),
     )
+    const vertical = Math.abs(second.top - first.top) > Math.abs(second.left - first.left)
+    const offset = vertical
+      ? (e.clientY - first.top - first.height / 2) / (second.top - first.top)
+      : (e.clientX - first.left - first.width / 2) / (second.left - first.left)
+    return Math.max(0, Math.min(routes.length - 1, offset))
   }
   function cancel() {
     tracking.current = null
@@ -107,6 +107,7 @@ export function Navigation({ view, go }: { view: string; go: (s: Screen) => void
     >
       <span
         className="lens"
+        hidden={current < 0 && pos === undefined}
         aria-hidden
         style={
           {

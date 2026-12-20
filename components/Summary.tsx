@@ -161,7 +161,11 @@ export function Summary({
     data.history.find((w) => planFinished(w, date)) ?? data.history.find((w) => w.date === date)
   const current = date === today
   const [movement, show] = useState("")
-  const calibrating = current && !!data.settings?.needsCalibration && !!profile && !draft
+  const firstPlan =
+    current && data.settings?.needsCalibration && profile && !draft
+      ? calibration(profile, today, data)
+      : undefined
+  const calibrating = !!firstPlan?.ids.length
   const nextPlan = plans.find(
     (x) =>
       x.date > date &&
@@ -169,12 +173,11 @@ export function Summary({
       !isPaused(data.settings, x.date) &&
       !data.history.some((w) => planFinished(w, x.date)),
   )
-  const upcoming =
-    calibrating && profile
-      ? calibration(profile, today, data)
-      : planned && (!done || !planFinished(done, date))
-        ? planned
-        : nextPlan
+  const upcoming = calibrating
+    ? firstPlan
+    : planned && (!done || !planFinished(done, date))
+      ? planned
+      : nextPlan
   const inProgress = draft?.items[draft.current ?? 0]
   const stats = weekStats(data, date, today, plans, configured)
   const { days, sessions, sums, work } = stats
@@ -358,7 +361,7 @@ export function Summary({
                 <button
                   key={d}
                   aria-label={
-                    dateLabel(d, true) + (completed ? ", выполнено" : plan ? ", по плану" : "")
+                    dateLabel(d, true) + (completed ? ", есть запись" : "") + (plan ? ", по плану" : "")
                   }
                   aria-current={d === today ? "date" : undefined}
                   aria-pressed={d === date}

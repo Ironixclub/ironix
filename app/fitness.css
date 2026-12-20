@@ -1812,3 +1812,193 @@ select:focus-visible {
 .buildGuide .link {
   min-height: 44px;
 }
+
+.silhouettes button {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+.silhouettes button span {
+  width: 100%;
+}
+.demoOptions button[aria-pressed="true"],
+.optionTabs button[aria-pressed="true"],
+.silhouettes button[aria-pressed="true"] {
+  color: #f7efe1;
+}
+.demoOptions button {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 359px) {
+  .demoOptions button {
+    font-size: 12px;
+  }
+  .demoOptions button:nth-child(2) {
+    flex: 1.55;
+  }
+}
+.demoGear figure {
+  width: min(45%, 210px);
+}
+.demoGear figure:only-child {
+  width: min(90%, 240px);
+}
+.coach .stationRow .chip,
+.coach .stationRow .link,
+.sessionDock .dockSecondary .link,
+.coach .coachLinks .link {
+  min-height: 42px;
+}
+.coachHeader > .row small {
+  overflow-wrap: anywhere;
+}
+.sessionDock {
+  background: var(--ix-back);
+}
+@media (min-width: 960px) {
+  .queue .item .pose {
+    width: 64px;
+  }
+  .sessionDock {
+    width: min(560px, calc(100vw - 340px));
+  }
+  .active {
+    max-width: 1109px;
+  }
+}
+@media (min-width: 1160px) {
+  .sessionDock {
+    width: min(560px, calc(100vw - 604px));
+    left: 19px;
+    padding-inline: 0;
+  }
+  .workspace .coach {
+    margin-top: 0;
+  }
+}
+@media (max-height: 640px) {
+  .sessionDock .dockSecondary .link,
+  .coach .stationRow .chip,
+  .coach .stationRow .link {
+    min-height: 36px;
+  }
+}
+@media (max-height: 480px) {
+  main.activeMain .sessionDock {
+    position: static;
+    width: 100%;
+  }
+  main.shell.activeMain {
+    padding-bottom: 16px;
+  }
+  .bottomNav.glass {
+    overflow-y: auto;
+  }
+}
+@media (min-width: 960px) and (max-height: 445px) {
+  .bottomNav.glass {
+    padding-top: 60px;
+    overflow-y: auto;
+  }
+  .bottomNav:before {
+    top: 17px;
+  }
+  .bottomNav .lens {
+    top: 60px;
+  }
+}
+
+.welcomeEntry {
+  padding-inline: clamp(12px, 5vw, 44px);
+}
+.welcomeEntry .welcomeCard {
+  background:
+    radial-gradient(ellipse 72% 40% at 77% -16%, #d5c6ab44, transparent),
+    linear-gradient(140deg, #242528, #151619 63%);
+  border: 1px solid #ebdfcf36;
+  box-shadow:
+    inset 0 1px #ffffff20,
+    0 25px 84px #0005;
+  padding: clamp(19px, 5vw, 36px);
+  border-radius: 30px;
+  max-width: 480px;
+  gap: clamp(16px, 3vh, 32px);
+}
+.welcomeEntry .welcomeCard h1 {
+  font-size: clamp(29px, 7.9vw, 42px);
+  font-weight: 595;
+  line-height: 1.07;
+  text-wrap: balance;
+  letter-spacing: -0.043em;
+}
+.welcomeCard .logo {
+  width: 138px;
+  height: auto;
+}
+.welcomeEntry .welcomeCard p {
+  font-size: clamp(15px, 4vw, 17px);
+  color: #cfcbca;
+  line-height: 1.45;
+}
+.welcomeEntry .welcomeCard .kicker {
+  color: var(--ti);
+}
+@media (max-height: 640px) {
+  .welcomeEntry {
+    padding-block: 14px;
+  }
+  .welcomeEntry .welcomeCard {
+    padding: 18px;
+    gap: 14px;
+  }
+  .welcomeEntry .welcomeCard h1 {
+    font-size: 26px;
+  }
+}
+@media (min-width: 1160px) {
+  .workspace .coach {
+    min-height: 486px;
+  }
+  .workspace .coach .setLog {
+    position: absolute;
+    right: 0;
+    top: 218px;
+    width: 240px;
+    border: 1px solid var(--edge);
+  }
+  .workspace .coach .logLine {
+    grid-template-columns: 51px minmax(0, 1fr) minmax(0, 1fr);
+    gap: 4px;
+    padding: 9px 8px;
+    font-size: 12px;
+    letter-spacing: 0;
+    min-height: 44px;
+  }
+  .workspace .coach .setLog > .logLine {
+    font-size: 10px;
+    color: var(--muted);
+  }
+  .workspace .coach .logLine[aria-current="step"] {
+    background: #433d34;
+    color: #fff4e3;
+  }
+  .workspace .coach + .sessionTools {
+    width: calc(100% - 265px);
+  }
+  .workspace .coach ~ .link {
+    margin-right: 265px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .miniPlayer,
+  .weekDetail,
+  .intakeTotal,
+  .trend,
+  .prescription {
+    animation: revealV2 0.2s ease-out;
+  }
+  .setLog .logLine[aria-current="step"] {
+    transition: background-color 0.18s;
+  }
+}

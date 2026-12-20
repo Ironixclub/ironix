@@ -52,17 +52,18 @@ function summary(v: Nutrients) {
   )
 }
 type Props = {
+  date: string
+  select: (date: string) => void
   settings: Settings
   rows: MealRecord[]
   today: string
   save: (row: MealRecord) => void
   setGoals: (goals: Nutrients) => void
 }
-export function Nutrition({ settings, rows, today, save, setGoals }: Props) {
+export function Nutrition({ date, select, settings, rows, today, save, setGoals }: Props) {
   const p = settings.profile,
     personal = adult(p.age) && !!p.name
   const targets = personal ? settings.nutritionGoals : undefined
-  const [date, select] = useState(today)
   const [editor, open] = useState<Meal | { copy: Meal } | "new" | "manual" | "photo" | Estimate>()
   const [prefs, show] = useState(false)
   const yesterday = add(date, -1)

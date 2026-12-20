@@ -1,3 +1,7 @@
+import { useAssistant } from "./useAssistant"
+import { adviceSchema, questionSchema } from "@/lib/assistance"
+import { ArrowUp } from "lucide-react"
+import { demonstration } from "@/lib/media"
 import { type ReactNode, useState, useSyncExternalStore } from "react"
 import { guides } from "@/lib/guides"
 import { exercise, gear } from "@/lib/catalog"
@@ -42,12 +46,7 @@ export function GuideDetails({ id }: { id: string }) {
   )
 }
 
-type Message = { question: string; reply: string }
-
-import { useAssistant } from "./useAssistant"
-import { adviceSchema, questionSchema } from "@/lib/assistance"
-import { ArrowUp } from "lucide-react"
-import { demonstration } from "@/lib/media"
+type Message = { question: string; reply: string; classified?: boolean }
 
 type Context = {
   id: string
@@ -172,8 +171,8 @@ export function MentorBody({ id, settings, m, station, alternatives }: Context) 
   if (g.setup) questions.push(["Как настроить?", ["setup", "specific"]])
   if (m) questions.unshift(["Почему этот вес и повторы?", ["plan"]])
   const latest = messages.at(-1)
-  function add(question: string, reply: string) {
-    set((prev) => [...prev.slice(-9), { question, reply }])
+  function add(question: string, reply: string, classified = false) {
+    set((prev) => [...prev.slice(-9), { question, reply, classified }])
     offer("")
     ai.warn("")
   }
@@ -200,7 +199,7 @@ export function MentorBody({ id, settings, m, station, alternatives }: Context) 
         <>
           <div>
             <small>Наставник IRONIX · локальная справка</small>
-            <p>{g.move}</p>
+            {!latest && <p>{g.move}</p>}
           </div>
           <div className="guideLinks">
             {questions.map(([title, topics]) => (
@@ -240,6 +239,7 @@ export function MentorBody({ id, settings, m, station, alternatives }: Context) 
           </form>
           {latest && (
             <div className="guideAnswer" role="status">
+              {latest.classified && <small>Модель выбрала раздел локальной справки</small>}
               <b>{latest.question}</b>
               <p>{latest.reply}</p>
             </div>
@@ -259,7 +259,7 @@ export function MentorBody({ id, settings, m, station, alternatives }: Context) 
                     JSON.stringify({ id, question: pending }),
                     adviceSchema,
                   )
-                  if (result) add(pending, answer(id, result.topics, m, blocked))
+                  if (result) add(pending, answer(id, result.topics, m, blocked), true)
                 }}
               >
                 {ai.busy ? "Определяем тему…" : "Отправить вопрос модели"}

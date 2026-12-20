@@ -55,7 +55,7 @@ import { upsertMeal } from "@/lib/nutrition"
 import { Modal, Library, type LibraryState } from "./Shared"
 import { Setup } from "./Setup"
 import { Active } from "./Active"
-import { Progress, Report } from "./Progress"
+import { Progress, Report, type ProgressFilters } from "./Progress"
 import { Auth, ProfilePage, Welcome } from "./Account"
 import { Club } from "./Club"
 
@@ -197,6 +197,8 @@ function Session({
   const [weekDate, setWeekDate] = useState<string>()
   const previous = useRef<Screen[]>([])
   const [filters, remember] = useState<LibraryState>()
+  const [progressFilters, keepProgress] = useState<ProgressFilters>()
+  const [foodDate, selectFoodDate] = useState<string>()
   const positions = useRef<Partial<Record<Screen, number>>>({})
   const header = useRef<HTMLElement>(null)
   const [friends, enableFriends] = useState(false)
@@ -272,10 +274,6 @@ function Session({
     if (s === screen) {
       window.scrollTo(0, 0)
       return
-    }
-    if (s !== "progress" && s !== "report") {
-      showMetric(undefined)
-      setWeekDate(undefined)
     }
     if (!back && !["report", "active", "setup", "auth", "profile"].includes(screen))
       previous.current = [...previous.current.slice(-15), screen]
@@ -610,6 +608,7 @@ function Session({
     selectedDay: selectedDay ?? today,
     selectDay,
     openMetric: (value: "volume" | "time" | "week", date: string) => {
+      keepProgress(undefined)
       setWeekDate(date)
       positions.current.progress = 0
       showMetric(value)
@@ -629,7 +628,8 @@ function Session({
     postpone: () =>
       data.settings && patch({ settings: { ...data.settings, remindAfter: add(today, 7) } }),
     skipCalibration: () =>
-      data.settings && patch({ settings: { ...data.settings, needsCalibration: false } }),
+      data.settings &&
+      patch({ settings: { ...data.settings, needsCalibration: false, calibrationMode: "gradual" } }),
     review:
       configured && profile && !draft && repeatDue(data, today)
         ? repeatPlan(profile, today, data)
@@ -792,6 +792,8 @@ function Session({
             )}
             {view === "nutrition" && (
               <Nutrition
+                date={foodDate ?? today}
+                select={selectFoodDate}
                 settings={data.settings ?? { profile: starter(today), archive: [], pauses: [] }}
                 today={today}
                 rows={data.meals ?? []}
@@ -831,6 +833,8 @@ function Session({
               <Progress
                 metric={metric}
                 weekDate={weekDate}
+                initial={progressFilters}
+                remember={keepProgress}
                 {...props}
                 measure={(m) =>
                   patch({

@@ -659,7 +659,7 @@ export function Active({
             </section>
           )}
 
-          <div className="row wrap">
+          <div className="row wrap sessionTools">
             {m && (
               <button className="secondary grow" onClick={() => open("order")}>
                 Список и порядок

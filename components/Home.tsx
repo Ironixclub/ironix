@@ -161,7 +161,7 @@ export function Home(props: Parameters<typeof Summary>[0] & { hasSetupDraft: boo
           <button onClick={() => go("setup")}>
             {props.hasSetupDraft ? "Продолжить настройку" : "Настроить план"}
           </button>
-          <button onClick={() => go("workouts")}>Тренировки</button>
+          <button onClick={() => start()}>Свободная тренировка</button>
         </div>
       )}
       {demo && (

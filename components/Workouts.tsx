@@ -145,7 +145,7 @@ export function Workouts({
     })
   const cards: typeof personal = []
   const seen = new Set<string>()
-  for (const p of [...plans.filter((p) => p.date >= today), ...plans.filter((p) => p.date < today)]) {
+  for (const p of plans) {
     const key = planKey(p)
     if (
       p.date < today ||
