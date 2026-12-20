@@ -718,9 +718,15 @@ import { resolveExerciseMedia, exerciseMediaSchema } from "../lib/media"
 
 test("hasConfiguredPlan rejects unconfigured starter profile and accepts valid profile", () => {
   assert.equal(hasConfiguredPlan(empty()), false)
-  assert.equal(hasConfiguredPlan({ ...empty(), settings: { profile: starter(today), pauses: [], archive: [] } }), false)
+  assert.equal(
+    hasConfiguredPlan({ ...empty(), settings: { profile: starter(today), pauses: [], archive: [] } }),
+    false,
+  )
   const validProfile = { ...starter(today), name: "Иван", age: 28, height: 180, weight: 78 }
-  assert.equal(hasConfiguredPlan({ ...empty(), settings: { profile: validProfile, pauses: [], archive: [] } }), true)
+  assert.equal(
+    hasConfiguredPlan({ ...empty(), settings: { profile: validProfile, pauses: [], archive: [] } }),
+    true,
+  )
 })
 
 test("station and load mode isolate baselines, PRs, approvals and mid-session swaps", () => {
@@ -735,18 +741,33 @@ test("station and load mode isolate baselines, PRs, approvals and mid-session sw
   mA.sets.forEach((s) => Object.assign(s, { done: true, kg: "50", reps: "12", rir: "2" }))
   wA.items = [mA]
   data.history = [wA]
-  data.approvals.push({ workout: wA.id, exercise: "machine", kg: 52.5, stationId: "st-a", loadMode: "machine_stack" })
+  data.approvals.push({
+    workout: wA.id,
+    exercise: "machine",
+    kg: 52.5,
+    stationId: "st-a",
+    loadMode: "machine_stack",
+  })
 
   // Same station gets approved weight
-  assert.equal(movement(data, "machine", target(athlete), false, { stationId: "st-a" }).sets[0].kg, "52.5")
+  assert.equal(
+    movement(data, "machine", target(athlete), false, { stationId: "st-a" }).sets[0].kg,
+    "52.5",
+  )
   // Different station or general NEVER inherits Station A weight or approval
   assert.equal(movement(data, "machine", target(athlete), false, { stationId: "st-b" }).sets[0].kg, "")
   assert.equal(movement(data, "machine", target(athlete)).sets[0].kg, "")
 
   // Renaming Station A preserves history and baseline
   data.settings!.stations[0].label = "Тренажёр №1 (угол)"
-  assert.equal(movement(data, "machine", target(athlete), false, { stationId: "st-a" }).stationLabel, "Тренажёр №1 (угол)")
-  assert.equal(movement(data, "machine", target(athlete), false, { stationId: "st-a" }).sets[0].kg, "52.5")
+  assert.equal(
+    movement(data, "machine", target(athlete), false, { stationId: "st-a" }).stationLabel,
+    "Тренажёр №1 (угол)",
+  )
+  assert.equal(
+    movement(data, "machine", target(athlete), false, { stationId: "st-a" }).sets[0].kg,
+    "52.5",
+  )
 
   // Different load mode on same exercise does not mix history
   const wPair = createWorkout(data, add(today, -3))
@@ -755,7 +776,10 @@ test("station and load mode isolate baselines, PRs, approvals and mid-session sw
   wPair.items = [mPair]
   data.history.push(wPair)
   assert.equal(movement(data, "dbbench", target(athlete), false, { loadMode: "total" }).sets[0].kg, "")
-  assert.equal(movement(data, "dbbench", target(athlete), false, { loadMode: "per_dumbbell" }).sets[0].kg, "15")
+  assert.equal(
+    movement(data, "dbbench", target(athlete), false, { loadMode: "per_dumbbell" }).sets[0].kg,
+    "15",
+  )
 
   // Switching station mid-session after logging a set preserves completed set and inserts blank new station
   const active = createWorkout(data, today)
@@ -825,7 +849,9 @@ test("priorities apply across goals, leg exclusion/restoration and future overri
   assert.ok(secondaryExcluded("bench", ["triceps"]).includes("triceps"))
 
   const restored = generate({ ...p, avoid: [] }, today, data)
-  assert.ok(restored.some((d) => d.ids.some((id) => ["quads", "ham", "glutes"].includes(exercise(id).main))))
+  assert.ok(
+    restored.some((d) => d.ids.some((id) => ["quads", "ham", "glutes"].includes(exercise(id).main))),
+  )
 
   // Priorities influence general hypertrophy goal (goal 0), not just goal 4
   assert.ok(withoutLegs[0].ids.some((id) => exercise(id).main === "back"))
@@ -864,4 +890,24 @@ test("media contract validates schema and safely falls back offline for all 69 e
   assert.equal(resolveExerciseMedia({ id: "bench", media: unverified }).kind, "fallback")
   const approved = { ...unverified, reviewStatus: "approved" as const }
   assert.equal(resolveExerciseMedia({ id: "bench", media: approved }).kind, "media")
+})
+
+test("each motion has a local poster, video and original offline atlas", async () => {
+  const { demonstration } = await import("../lib/media")
+  const { statSync } = await import("node:fs")
+  const ready = []
+  for (const ex of catalog) {
+    const res = demonstration(ex)
+    if (res.kind === "fallback") continue
+    assert.equal(res.media.fallback.exerciseId, ex.id)
+    assert.ok(exerciseMediaSchema.safeParse(res.media).success)
+    assert.equal(res.media.reviewStatus, "reviewed")
+    assert.ok(statSync("public" + res.media.poster).size > 500)
+    assert.ok(statSync("public" + res.media.url).size > 10000)
+    ready.push(ex.id)
+  }
+  assert.deepEqual(
+    ready.sort(),
+    ["bench", "legs", "pulldown", "row", "dbbench", "curl", "lateral"].sort(),
+  )
 })

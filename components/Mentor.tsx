@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react"
+import { type ReactNode, useState, useSyncExternalStore } from "react"
 import { guides } from "@/lib/guides"
 import { exercise, gear } from "@/lib/catalog"
 import type { Topic } from "@/lib/assistance"
@@ -47,7 +47,7 @@ type Message = { question: string; reply: string }
 import { useAssistant } from "./useAssistant"
 import { adviceSchema, questionSchema } from "@/lib/assistance"
 import { ArrowUp } from "lucide-react"
-import { resolveExerciseMedia } from "@/lib/media"
+import { demonstration } from "@/lib/media"
 
 type Context = {
   id: string
@@ -74,14 +74,29 @@ export function Mentor({
   )
 }
 
+function listenOnline(callback: () => void) {
+  window.addEventListener("online", callback)
+  window.addEventListener("offline", callback)
+  return () => {
+    window.removeEventListener("online", callback)
+    window.removeEventListener("offline", callback)
+  }
+}
 function Demonstration({ id }: { id: string }) {
   const e = exercise(id)
   const [view, show] = useState("Движение")
   const [failed, fail] = useState(false)
   const [slow, speed] = useState(false)
-  const media = resolveExerciseMedia(e)
+  const connected = useSyncExternalStore(
+    listenOnline,
+    () => navigator.onLine,
+    () => false,
+  )
+  const media = demonstration(e)
   const movie =
-    media.kind === "media" && media.media.type !== "image" && !failed ? media.media : undefined
+    media.kind === "media" && media.media.type !== "image" && !failed && connected
+      ? media.media
+      : undefined
   const options = [
     "Движение",
     ...(e.equipment.length ? ["Оборудование"] : []),
@@ -92,7 +107,11 @@ function Demonstration({ id }: { id: string }) {
       {options.length > 1 && (
         <div className="demoOptions">
           {options.map((o) => (
-            <button key={o} aria-pressed={view === o} onClick={() => show(o)}>
+            <button
+              key={o}
+              aria-pressed={(view === "Видео" && !movie ? "Движение" : view) === o}
+              onClick={() => show(o)}
+            >
               {o}
             </button>
           ))}
@@ -115,6 +134,7 @@ function Demonstration({ id }: { id: string }) {
             }}
             aria-label={movie.altText}
             controls
+            preload="metadata"
             loop
             muted
             playsInline
@@ -128,7 +148,7 @@ function Demonstration({ id }: { id: string }) {
           <button className="chip" aria-pressed={slow} onClick={() => speed(!slow)}>
             Замедлить × 0,5
           </button>
-          <small>Визуализация IRONIX. Проверьте технику с тренером.</small>
+          <small>Пример движения IRONIX. Проверьте технику с тренером.</small>
         </>
       ) : (
         <Illustration id={id} />

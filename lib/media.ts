@@ -25,8 +25,7 @@ export const exerciseMediaSchema = z.object({
 export type ExerciseMedia = z.infer<typeof exerciseMediaSchema>
 
 export type ResolvedMedia =
-  | { kind: "media"; media: ExerciseMedia }
-  | { kind: "fallback"; fallback: ExerciseMedia["fallback"] }
+  { kind: "media"; media: ExerciseMedia } | { kind: "fallback"; fallback: ExerciseMedia["fallback"] }
 
 export function defaultFallback(exerciseId: string): ExerciseMedia["fallback"] {
   return {
@@ -42,4 +41,25 @@ export function resolveExerciseMedia(ex: { id: string; media?: ExerciseMedia }):
     return { kind: "media", media: m }
   }
   return { kind: "fallback", fallback: m?.fallback ?? defaultFallback(ex.id) }
+}
+
+// Review refers to visual consistency of the rendering, not clinical or coaching approval.
+const rendered = new Set(["bench", "legs", "pulldown", "row", "dbbench", "curl", "lateral"])
+export function demonstration(ex: { id: string; name: string; media?: ExerciseMedia }): ResolvedMedia {
+  const fallback = resolveExerciseMedia(ex)
+  if (ex.media || !rendered.has(ex.id)) return fallback
+  const base = "/motion/" + ex.id
+  return {
+    kind: "media",
+    media: {
+      type: "animation",
+      author: "IRONIX",
+      license: "Original IRONIX project asset",
+      url: base + ".mp4",
+      poster: base + ".webp",
+      altText: ex.name + " · пример траектории",
+      reviewStatus: "reviewed",
+      fallback: defaultFallback(ex.id),
+    },
+  }
 }
