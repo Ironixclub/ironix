@@ -279,7 +279,7 @@ export function Auth({
 }
 
 export function Energy({ profile }: { profile: Profile }) {
-  const [sex, selectSex] = useState(""),
+  const [sex, selectSex] = useState<string>(profile.sex ?? ""),
     [category, selectCategory] = useState(""),
     [confirmed, confirm] = useState(false)
   const value = energyEstimate(profile, sex, category, confirmed)
@@ -383,6 +383,7 @@ export function ProfilePage({
   const s = data.settings,
     p = s?.profile,
     paused = !!s?.pauses.some((a) => !a.to)
+  const fat = data.measurements.find((x) => x.bodyFat !== undefined)
   const stations = s?.stations ?? []
   const [section, open] = useState("")
   const [field, input] = useState("")
@@ -424,6 +425,12 @@ export function ProfilePage({
               </button>
             )
           })}
+        {fat && (
+          <button onClick={() => go("progress")}>
+            Процент жира<span>{fat.bodyFat?.toLocaleString("ru-RU")} %</span>
+            <ChevronRight />
+          </button>
+        )}
         <button onClick={() => open("units")}>
           Единицы измерения<span>{units === "kg" ? "кг, см" : "кг, см · объём в т"}</span>
           <ChevronRight />

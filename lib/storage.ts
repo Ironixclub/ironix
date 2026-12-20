@@ -76,6 +76,7 @@ const setupDraftSchema = z.object({
     age: z.string(),
     height: z.string(),
     weight: z.string(),
+    bodyFat: z.string().optional(),
   }),
   open: z.boolean(),
   updatedAt: z.number().nonnegative(),
@@ -84,7 +85,7 @@ const setupDraftSchema = z.object({
 export type SetupDraft = {
   step: number
   profile: Profile
-  rawFields: { age: string; height: string; weight: string }
+  rawFields: { age: string; height: string; weight: string; bodyFat?: string }
   open: boolean
   updatedAt: number
 }

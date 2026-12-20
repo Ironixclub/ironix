@@ -32,6 +32,7 @@ import {
   recommend,
   records,
   resolveStationLabel,
+  sessionItems,
   total,
   totals,
   validEntry,
@@ -266,6 +267,7 @@ export function Report({
         !data.history.some((x) => x.planned === s.date),
     )
   const action = nextWorkoutAction(w, data, next)
+  const starts = w.calibration && next ? sessionItems(data, next.date, next, false) : []
 
   return (
     <div className="stack narrow report">
@@ -314,6 +316,32 @@ export function Report({
           <b>{action.title}</b>
           <small>{action.detail}</small>
         </div>
+        {w.calibration && next && (
+          <div className="stack">
+            <b>
+              Ближайший план · {dateLabel(next.date)} · {next.title}
+            </b>
+            <small>
+              Рабочие подходы из журнала задают стартовые веса. Цель, опыт, расписание и оборудование
+              определяют состав плана. Другие станции учитываются отдельно.
+            </small>
+            {starts.map((item, i) => {
+              const kg = item.plan?.[0]?.kg
+              return (
+                <div key={i}>
+                  <b>{exercise(item.id).name}</b>
+                  <small>
+                    {kg === undefined
+                      ? "Пока нет сопоставимого веса · замер на занятии"
+                      : kg === 0 && effectiveLoadMode(item) === "bodyweight_extra"
+                        ? "Свой вес"
+                        : weightLabel(item) + " · " + fmt(kg)}
+                  </small>
+                </div>
+              )
+            })}
+          </div>
+        )}
         {w.calibration && (
           <button className="primary" onClick={openPlan}>
             Открыть личный план

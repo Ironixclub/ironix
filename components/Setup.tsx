@@ -3,7 +3,7 @@ import { AlertTriangle, ArrowLeft, Check, ChevronRight } from "lucide-react"
 import { exercise, gear, goals, groups, levels, muscles, type Muscle } from "@/lib/catalog"
 import {
   add,
-  countExercises,
+  parseMeasurement,
   dateLabel,
   profileSchema,
   starter,
@@ -142,7 +142,7 @@ export function Setup({
   data: Data
   profile?: Profile
   today: string
-  save: (p: Profile, mode: "gradual" | "dedicated") => void
+  save: (p: Profile, mode: "gradual" | "dedicated", bodyFat?: number) => void
   cancel: () => void
 }) {
   const configured = !!profile?.name && profileSchema.safeParse(profile).success
@@ -170,7 +170,7 @@ export function Setup({
   const persistDraft = (
     nextStep: number,
     nextProfile: Profile,
-    nextRaw: { age: string; height: string; weight: string },
+    nextRaw: { age: string; height: string; weight: string; bodyFat?: string },
     open = true,
   ) => {
     saveSetupDraft(userId, {
@@ -204,6 +204,13 @@ export function Setup({
     setError("")
   }
 
+  function setFat(value?: string) {
+    const next = { ...rawFields, bodyFat: value }
+    setDirty(true)
+    setRawFields(next)
+    persistDraft(step, p, next)
+    setFieldErrors((prev) => ({ ...prev, bodyFat: "" }))
+  }
   function updateMetric(key: "age" | "height" | "weight", raw: string) {
     const nextRaw = { ...rawFields, [key]: raw }
     setRawFields(nextRaw)
@@ -263,6 +270,12 @@ export function Setup({
     if (weightVal === null || weightVal < 20 || weightVal > 400) {
       errs.weight = "Укажите вес от 20 до 400 кг (можно с запятой или точкой)."
     }
+    if (
+      rawFields.bodyFat !== undefined &&
+      rawFields.bodyFat !== "?" &&
+      parseMeasurement("bodyFat", rawFields.bodyFat) === undefined
+    )
+      errs.bodyFat = "Введите значение больше 0 и меньше 100, до двух знаков после запятой."
     setFieldErrors(errs)
     return Object.keys(errs).length === 0
   }
@@ -289,6 +302,7 @@ export function Setup({
     const result = profileSchema.safeParse({
       ...p,
       name: p.name.trim(),
+      buildView: p.age >= 19 ? p.buildView : undefined,
       start: today,
     })
     if (!result.success) {
@@ -299,7 +313,7 @@ export function Setup({
       setError("Нет доступных упражнений. Измените оборудование или исключения.")
       return
     }
-    save(result.data, mode)
+    save(result.data, mode, parseMeasurement("bodyFat", rawFields.bodyFat ?? ""))
   }
 
   function applyFix(fix: ReturnType<typeof diagnoseConstraints>[number]) {
@@ -468,6 +482,119 @@ export function Setup({
                 onText={(v) => updateMetric("weight", v)}
                 onStep={(n) => stepMetric("weight", n)}
               />
+              <fieldset className="optionalFields">
+                <legend>Пол · необязательно</legend>
+                <div className="optionTabs">
+                  {(
+                    [
+                      ["male", "Мужской"],
+                      ["female", "Женский"],
+                      [undefined, "Не указывать"],
+                    ] as const
+                  ).map(([v, label]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      aria-pressed={p.sex === v}
+                      onClick={() => edit({ sex: v })}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <small>
+                  Только для расчёта энергии у взрослых после подтверждения. План от этого не зависит.
+                </small>
+              </fieldset>
+              <fieldset className="optionalFields">
+                <legend>Знаете свой процент жира?</legend>
+                <div className="optionTabs">
+                  {["Указать значение", "Не знаю", "Пропустить"].map((label, i) => (
+                    <button
+                      key={label}
+                      type="button"
+                      aria-pressed={
+                        rawFields.bodyFat === undefined
+                          ? i === 2
+                          : rawFields.bodyFat === "?"
+                            ? i === 1
+                            : i === 0
+                      }
+                      onClick={() =>
+                        setFat(
+                          i === 0
+                            ? rawFields.bodyFat === "?"
+                              ? ""
+                              : (rawFields.bodyFat ?? "")
+                            : i === 1
+                              ? "?"
+                              : undefined,
+                        )
+                      }
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {rawFields.bodyFat !== undefined && rawFields.bodyFat !== "?" && (
+                  <>
+                    <label>
+                      Процент жира, %
+                      <input
+                        inputMode="decimal"
+                        value={rawFields.bodyFat}
+                        maxLength={6}
+                        onChange={(e) => setFat(e.target.value)}
+                        aria-invalid={!!fieldErrors.bodyFat}
+                      />
+                    </label>
+                    {fieldErrors.bodyFat && <small role="alert">{fieldErrors.bodyFat}</small>}
+                    <small>
+                      Известное значение сохранится в сегодняшних замерах. Пропуск сохранит прежние
+                      данные.
+                    </small>
+                  </>
+                )}
+              </fieldset>
+              {p.age >= 19 && p.age <= 100 && (
+                <details className="buildGuide">
+                  <summary>Телосложение · по желанию</summary>
+                  <small>
+                    Можно выбрать похожий вариант для профиля. По силуэту нельзя измерить процент жира.
+                    Выбор не влияет на программу.
+                  </small>
+                  {(["m", "f"] as const).map((row) => (
+                    <div key={row}>
+                      <b>{row === "m" ? "Мужские варианты" : "Женские варианты"}</b>
+                      <div className="silhouettes">
+                        {([1, 2, 3] as const).map((n, i) => {
+                          const v = (row + n) as Profile["buildView"]
+                          return (
+                            <button
+                              type="button"
+                              key={n}
+                              aria-label={(row === "m" ? "Мужской" : "Женский") + " вариант " + n}
+                              aria-pressed={p.buildView === v}
+                              onClick={() => edit({ buildView: v })}
+                            >
+                              <span
+                                style={{
+                                  backgroundPosition:
+                                    [12, 50, 88][i] + "% " + (row === "m" ? 0 : 100) + "%",
+                                }}
+                              />
+                              {"АБВ"[i]}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                  <button type="button" className="link" onClick={() => edit({ buildView: undefined })}>
+                    Оставить без выбора
+                  </button>
+                </details>
+              )}
             </>
           )}
 
@@ -876,8 +1003,9 @@ export function Setup({
                 ))}
               </div>
               <small>
-                Стартовые веса подбираются постепенно прямо во время первого выполнения каждого
-                упражнения — максимум проверять не нужно.
+                Рекомендуем отдельную калибровку. Запишите несколько комфортных подходов с запасом,
+                чтобы определить стартовые веса. Проверять максимум не нужно. Можно также вводить вес
+                при первом выполнении каждого упражнения.
               </small>
             </>
           )}
@@ -892,19 +1020,14 @@ export function Setup({
           </button>
         ) : (
           <div className="stack" style={{ gap: 8 }}>
-            <button type="button" className="primary wizardNext" onClick={() => finish("gradual")}>
-              Сохранить и открыть план
-              <ChevronRight />
-            </button>
             {calPreview && calPreview.ids.length > 0 && (
-              <button
-                type="button"
-                className="secondary wizardNext"
-                onClick={() => finish("dedicated")}
-              >
-                Сначала пройти замер весов ({countExercises(calPreview.ids.length)})
+              <button type="button" className="primary wizardNext" onClick={() => finish("dedicated")}>
+                Пройти калибровочную тренировку
               </button>
             )}
+            <button type="button" className="secondary wizardNext" onClick={() => finish("gradual")}>
+              Определить веса во время тренировок
+            </button>
           </div>
         )}
       </section>

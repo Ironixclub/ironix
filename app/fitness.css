@@ -1756,3 +1756,59 @@ select:focus-visible {
     left: 20px;
   }
 }
+
+.optionalFields,
+.buildGuide {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 10px 0 0;
+  border: 0;
+  padding: 0;
+}
+.optionalFields legend,
+.buildGuide summary {
+  font-weight: 560;
+  padding: 8px 0;
+  cursor: pointer;
+}
+.optionTabs,
+.silhouettes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+.optionTabs button,
+.silhouettes button {
+  border-radius: 14px;
+  background: #141517;
+  color: var(--muted);
+  border: 1px solid var(--edge);
+  min-height: 48px;
+  font-size: 13px;
+  line-height: 1.25;
+  padding: 5px 2px;
+  overflow-wrap: anywhere;
+}
+.optionTabs [aria-pressed="true"],
+.silhouettes [aria-pressed="true"] {
+  background: #dad0bf20;
+  border-color: var(--ti);
+  color: var(--ink);
+}
+.silhouettes span {
+  display: block;
+  background: url(/builds.webp) no-repeat;
+  background-size: 500% 200%;
+  aspect-ratio: 3/5;
+  border-radius: 10px;
+  margin-bottom: 4px;
+}
+.buildGuide b {
+  display: block;
+  font-size: 14px;
+  margin-block: 12px;
+}
+.buildGuide .link {
+  min-height: 44px;
+}

@@ -11,6 +11,8 @@ export const regions = [
   "Поясница",
 ] as const
 export const profileSchema = z.object({
+  sex: z.enum(["female", "male"]).optional(),
+  buildView: z.enum(["m1", "m2", "m3", "f1", "f2", "f3"]).optional(),
   name: z.string().trim().min(1).max(35),
   age: z.number().int().min(10).max(100),
   height: z.number().min(80).max(250),

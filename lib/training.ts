@@ -609,7 +609,7 @@ function recoveryTarget(original: Target, p: Profile) {
   }
 }
 
-function sessionItems(data: Data, today: string, plan: Plan | undefined, light: boolean) {
+export function sessionItems(data: Data, today: string, plan: Plan | undefined, light: boolean) {
   const recover = !!recoveryReason(data, today)
   const t =
     plan && !plan.calibration && recover && data.settings

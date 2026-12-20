@@ -490,7 +490,8 @@ function Session({
     return mergeMeasurement(data.measurements, m)
   }
 
-  function setup(p: Profile, mode: "gradual" | "dedicated") {
+  function setup(p: Profile, mode: "gradual" | "dedicated", bodyFat?: number) {
+    selectDay(today)
     const s = data.settings,
       archive =
         s && configured
@@ -513,11 +514,11 @@ function Session({
         pauses: s?.pauses ?? [],
       },
       measurements:
-        !configured || p.weight !== profile?.weight
+        !configured || p.weight !== profile?.weight || bodyFat !== undefined
           ? measure({
-              ...data.measurements.find((m) => m.date === today),
               date: today,
-              weight: p.weight,
+              ...(!configured || p.weight !== profile?.weight ? { weight: p.weight } : {}),
+              ...(bodyFat !== undefined ? { bodyFat } : {}),
             })
           : data.measurements,
     }
