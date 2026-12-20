@@ -1,38 +1,18 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react"
-import { Dumbbell, Users, Play, Pause, X } from "lucide-react"
+import { Dumbbell, House, BookOpen, Utensils, ChartNoAxesCombined, Play, Pause, X } from "lucide-react"
 import { type Workout, clock } from "@/lib/model"
 import { elapsedWorkoutMs } from "@/lib/training"
 import type { Screen } from "./Home"
 
-function RingsIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.4"
-      strokeLinecap="round"
-      aria-hidden
-    >
-      <path d="M12 2a10 10 0 1 1-4 1M12 5.8a6.2 6.2 0 1 1-4.4 1.8M12 9.6a2.4 2.4 0 1 1-2 1.1" />
-    </svg>
-  )
-}
-const base = [
-  ["home", "Сводка", RingsIcon],
-  ["workouts", "Тренировка", Dumbbell],
+const routes = [
+  ["home", "Главная", House],
+  ["workouts", "Тренировки", Dumbbell],
+  ["library", "Упражнения", BookOpen],
+  ["nutrition", "Питание", Utensils],
+  ["progress", "Прогресс", ChartNoAxesCombined],
 ] as const
-export function Navigation({
-  view,
-  go,
-  friends,
-}: {
-  view: string
-  go: (s: Screen) => void
-  friends: boolean
-}) {
-  const routes = friends ? [...base, ["club", "Друзья", Users] as const] : base
-  const current = view === "plan" || view === "workouts" ? 1 : view === "club" ? 2 : 0
+export function Navigation({ view, go }: { view: string; go: (s: Screen) => void }) {
+  const current = routes.findIndex((r) => r[0] === (view === "plan" ? "workouts" : view))
   const [pos, set] = useState<number>()
   const tracking = useRef<{ id: number; x: number; y: number; dragged: boolean } | null>(null)
   const skip = useRef(false)
@@ -40,7 +20,12 @@ export function Navigation({
     const r = e.currentTarget.getBoundingClientRect()
     return Math.max(
       0,
-      Math.min(routes.length - 1, ((e.clientX - r.left) * routes.length) / r.width - 0.5),
+      Math.min(
+        routes.length - 1,
+        (r.height > r.width ? (e.clientY - r.top) / r.height : (e.clientX - r.left) / r.width) *
+          routes.length -
+          0.5,
+      ),
     )
   }
   function cancel() {
@@ -60,12 +45,17 @@ export function Navigation({
       onPointerMove={(e) => {
         const p = tracking.current
         if (!p || p.id !== e.pointerId) return
-        if (!p.dragged && Math.abs(e.clientY - p.y) > 14 && Math.abs(e.clientX - p.x) < 6) {
+        if (
+          e.currentTarget.clientWidth > e.currentTarget.clientHeight &&
+          !p.dragged &&
+          Math.abs(e.clientY - p.y) > 14 &&
+          Math.abs(e.clientX - p.x) < 6
+        ) {
           skip.current = true
           cancel()
           return
         }
-        if (!p.dragged && Math.abs(e.clientX - p.x) < 5) return
+        if (!p.dragged && Math.hypot(e.clientX - p.x, e.clientY - p.y) < 5) return
         p.dragged = true
         e.currentTarget.setPointerCapture(e.pointerId)
         set(position(e))
@@ -99,10 +89,14 @@ export function Navigation({
         const buttons = Array.from(e.currentTarget.querySelectorAll("button"))
         const index = buttons.indexOf(e.target as HTMLButtonElement)
         const dest = (
-          { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: routes.length - 1 } as Record<
-            string,
-            number
-          >
+          {
+            ArrowDown: index + 1,
+            ArrowUp: index - 1,
+            ArrowRight: index + 1,
+            ArrowLeft: index - 1,
+            Home: 0,
+            End: routes.length - 1,
+          } as Record<string, number>
         )[e.key]
         if (dest === undefined) return
         e.preventDefault()
@@ -114,15 +108,18 @@ export function Navigation({
       <span
         className="lens"
         aria-hidden
-        style={{
-          width: 100 / routes.length + "%",
-          transform:
-            "translateX(" +
-            (pos ?? current) * 100 +
-            "%) scale(" +
-            (pos !== undefined ? 1.065 : 1) +
-            ")",
-        }}
+        style={
+          {
+            "--pos": pos ?? current,
+            width: 100 / routes.length + "%",
+            transform:
+              "translateX(" +
+              (pos ?? current) * 100 +
+              "%) scale(" +
+              (pos !== undefined ? 1.065 : 1) +
+              ")",
+          } as React.CSSProperties
+        }
       />
       {routes.map(([key, label, Icon], i) => (
         <button
@@ -153,6 +150,7 @@ export function MiniPlayer({ draft, resume }: { draft: Workout; resume: () => vo
     <button className="miniPlayer" onClick={resume} aria-label="Вернуться к занятию">
       {draft.pausedAt ? <Pause /> : <Play fill="currentColor" />}
       <b>{draft.title}</b>
+      {!draft.pausedAt && draft.restEnd > now && <small>Отдых {clock(draft.restEnd - now)}</small>}
       <span>{clock(elapsedWorkoutMs(draft, now))}</span>
     </button>
   )

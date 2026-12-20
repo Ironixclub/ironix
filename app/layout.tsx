@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next"
 
+import "@fontsource-variable/inter/index.css"
 import "./globals.css"
 import "./fitness.css"
 export const metadata: Metadata = {
@@ -8,7 +9,7 @@ export const metadata: Metadata = {
   icons: { icon: "/favicon.svg?v=9", apple: "/brand/icon-180.png?v=9" },
 }
 export const viewport: Viewport = {
-  themeColor: "#000000",
+  themeColor: "#0d0e10",
   colorScheme: "dark",
   viewportFit: "cover",
   interactiveWidget: "resizes-content",

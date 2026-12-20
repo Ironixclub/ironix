@@ -313,7 +313,9 @@ export function Details({
         <p>
           Основная группа — {muscles[e.main].toLowerCase()}.
           {e.secondary.length > 0 &&
-            " Вторичная нагрузка — " + e.secondary.map((g) => muscles[g].toLowerCase()).join(", ") + "."}
+            " Вторичная нагрузка — " +
+              e.secondary.map((g) => muscles[g].toLowerCase()).join(", ") +
+              "."}
         </p>
         {profile && secondaryExcluded(current, profile.avoid).length > 0 && (
           <div className="alertBox" role="status">
@@ -365,22 +367,30 @@ export function Details({
     </Modal>
   )
 }
+export type LibraryState = { query: string; filter: Muscle | ""; equipment: string; mine: boolean }
 export function Library({
+  initial,
+  remember,
   light,
   data,
   choose,
   exclude = [],
 }: {
+  initial?: LibraryState
+  remember?: (value: LibraryState) => void
   data: Data
   light?: boolean
   choose?: (id: string) => void
   exclude?: string[]
 }) {
-  const [query, setQuery] = useState(""),
-    [filter, setFilter] = useState<Muscle | "">(""),
+  const [query, setQuery] = useState(initial?.query ?? ""),
+    [filter, setFilter] = useState<Muscle | "">(initial?.filter ?? ""),
     [detail, show] = useState(""),
-    [equipment, equip] = useState(""),
-    [mine, toggle] = useState(!!choose)
+    [equipment, equip] = useState(initial?.equipment ?? ""),
+    [mine, toggle] = useState(initial?.mine ?? !!choose)
+  useEffect(() => {
+    remember?.({ query, filter, equipment, mine })
+  }, [query, filter, equipment, mine, remember])
   const normalize = (text: string) => text.toLowerCase().replaceAll("ё", "е").trim()
   const words = normalize(query).split(/\s+/)
   const result = catalog.filter(

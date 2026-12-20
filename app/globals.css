@@ -9,25 +9,32 @@
   --color-mid-gray: var(--ix-muted);
   --color-hairline: var(--ix-edge);
   --color-ember: #ff9195;
-  --font-geist: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-geist: "Inter Variable", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
 }
 
 :root {
   color-scheme: dark;
-  --ix-bg: #000;
-  --ix-panel: #1c1c1e;
-  --ix-raised: #2c2c2e;
-  --ix-text: #fff;
-  --ix-muted: #a7a7af;
+  --ix-bg: #0d0e10;
+  --ix-back: #141518;
+  --ix-metal: linear-gradient(110deg, #e9e2d9 1%, #cdc3b5 35%, #e3dbd0 65%, #c9bfae);
+  --ix-fine: inset 0 1px #ffffff0c, 0 6px 20px #0002;
+  --ix-silver: #c8c1b7;
+  --ix-glass: rgb(29 30 33/0.9);
+  --ix-success: #b2d4bf;
+  --ix-graph: #a6bcca;
+  --ix-panel: #1b1c20;
+  --ix-raised: #28292d;
+  --ix-text: #f5f3f0;
+  --ix-muted: #b9b7b4;
   --ix-edge: #ffffff24;
-  --lime: #b0fa00;
-  --olive: #131b00;
-  --yellow: #ffda0b;
+  --ix-accent: #ddd3c4;
+  --ix-surface: #1d1e21;
+  --ix-time: #ead7ad;
   --ix-frost: var(--ix-panel);
-  --ix-highlight: #344410;
+  --ix-highlight: #393632;
   --fg: var(--ix-text);
   --muted: var(--ix-muted);
-  --ti: var(--lime);
+  --ti: var(--ix-accent);
   --edge: var(--ix-edge);
   --panel: var(--ix-panel);
   --radius: 20px;
@@ -62,7 +69,8 @@ body {
   background: var(--color-canvas);
   color: var(--color-ink);
   font:
-    0.9375rem/1.35 -apple-system,
+    0.9375rem/1.35 "Inter Variable",
+    -apple-system,
     BlinkMacSystemFont,
     system-ui,
     sans-serif;
@@ -268,7 +276,7 @@ a {
 .welcomeArt {
   display: grid;
   place-items: center;
-  background: var(--olive);
+  background: var(--ix-surface);
   border-radius: 38px;
   width: 118px;
   height: 118px;
@@ -350,7 +358,7 @@ main.shell.activeMain {
 
 /* Buttons */
 .primary {
-  background: var(--lime);
+  background: var(--ix-accent);
   color: black;
   border-radius: 30px;
   min-height: 54px;
@@ -421,7 +429,7 @@ main.shell.activeMain {
 .chip[aria-pressed="true"] {
   background: var(--ix-highlight);
   color: var(--fg);
-  color: var(--lime);
+  color: var(--ix-accent);
 }
 
 .chip.dangerOn {
@@ -452,7 +460,7 @@ main.shell.activeMain {
 .option[aria-pressed="true"] {
   background: var(--ix-highlight);
   color: var(--fg);
-  color: var(--lime);
+  color: var(--ix-accent);
 }
 
 .option.on b,
@@ -1833,7 +1841,7 @@ summary {
 .choiceRail button[aria-pressed="true"] {
   background: var(--ix-highlight);
   color: var(--fg);
-  color: var(--lime);
+  color: var(--ix-accent);
 }
 
 .feedback {
@@ -1864,7 +1872,7 @@ summary {
 .feedback > div button[aria-pressed="true"] {
   background: var(--ix-highlight);
   color: var(--fg);
-  color: var(--lime);
+  color: var(--ix-accent);
 }
 
 .stableCheck {
@@ -2621,5 +2629,351 @@ summary {
   *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+.diary {
+  max-width: 1030px;
+  margin: auto;
+}
+.diaryTitle {
+  margin-bottom: 24px;
+}
+.diaryColumns {
+  display: grid;
+  gap: 26px;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+}
+.dayIntake {
+  background: linear-gradient(152deg, #ffffff0c, transparent 55%), var(--panel);
+  border-color: #ffffff27;
+  gap: 20px;
+}
+.foodDays > div,
+.foodDays label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.foodDays label {
+  position: relative;
+  font-size: 15px;
+  min-height: 44px;
+  color: var(--fg);
+  cursor: pointer;
+}
+.foodDays input[type="date"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.foodDays input::-webkit-calendar-picker-indicator {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+}
+.foodDays label:focus-within {
+  outline: 2px solid var(--ti);
+  border-radius: 10px;
+}
+.foodDays .circle,
+.diary .chip,
+.mealBasis button,
+.mealForm button {
+  min-height: 44px;
+}
+.foodDays .circle {
+  min-width: 44px;
+}
+.intakeTotal {
+  color: var(--ti);
+  overflow-wrap: anywhere;
+}
+.intakeTotal strong {
+  display: inline-block;
+  font-size: clamp(34px, 10vw, 54px);
+  font-weight: 550;
+  letter-spacing: -0.055em;
+  line-height: 1.15;
+  margin: 6px 4px 2px 0;
+  color: var(--fg);
+}
+.macroRow {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px solid var(--edge);
+  padding-top: 18px;
+}
+.macroRow > div + div {
+  padding-left: 10px;
+  border-left: 1px solid var(--edge);
+}
+.macroRow b {
+  display: block;
+  margin-top: 5px;
+  font-weight: 550;
+  font-size: clamp(14px, 3.9vw, 18px);
+  overflow-wrap: anywhere;
+}
+.foodList .between {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--edge);
+}
+.foodContext small + small {
+  margin-top: 6px;
+}
+.foodEmpty {
+  padding: 32px 0;
+  text-align: center;
+  color: var(--ti);
+}
+.foodEmpty svg {
+  margin: 0 auto 12px;
+}
+.foodEmpty p {
+  margin: 6px 0;
+}
+.mealLine {
+  width: 100%;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--edge);
+  justify-content: space-between;
+  text-align: left;
+}
+.mealLine svg {
+  color: var(--muted);
+  flex: none;
+}
+.mealLine b {
+  font-size: 17px;
+  font-weight: 550;
+  display: block;
+  margin: 5px 0;
+  overflow-wrap: anywhere;
+}
+.mealLine span,
+.mealForm label,
+.mealForm small,
+.foodList {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mealForm {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.mealForm input:not([type="checkbox"]),
+.mealForm select {
+  min-width: 0;
+  width: 100%;
+  min-height: 46px;
+  padding: 10px;
+  font-size: 16px;
+}
+.mealForm input[type="date"],
+.mealForm input[type="time"] {
+  appearance: none;
+  font-size: 14px;
+}
+.mealForm small b {
+  display: block;
+  color: var(--ti);
+  margin-bottom: 5px;
+}
+.mealBasis {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  border-radius: 16px;
+  background: #090909;
+  padding: 4px;
+}
+.mealBasis button {
+  border-radius: 12px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.mealBasis [aria-pressed="true"] {
+  background: #33312f;
+  color: var(--fg);
+}
+@media (min-width: 760px) {
+  .diaryColumns {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+    gap: clamp(24px, 3vw, 54px);
+  }
+  .foodList {
+    padding-top: 12px;
+  }
+}
+@media (max-width: 375px) {
+  .dayIntake {
+    padding: 14px;
+  }
+  .macroRow > div + div {
+    padding-left: 6px;
+  }
+  .mealForm .measureGrid {
+    gap: 10px 6px;
+  }
+  .mealForm input:not([type="checkbox"]) {
+    padding: 8px;
+  }
+}
+
+.diary input[hidden] {
+  display: none;
+}
+.photoPreview {
+  height: min(30dvh, 270px);
+  background: #090909 center/contain no-repeat;
+  border-radius: 18px;
+}
+.portionChoices {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.ingredientRow {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: minmax(0, 1fr) minmax(60px, 25%) 44px;
+}
+.ingredientRow input {
+  margin: 0;
+}
+.diary [role="alert"] {
+  overflow-wrap: anywhere;
+  color: #ffb298;
+}
+.diary .option {
+  min-height: 58px;
+  text-align: left;
+}
+.diary .option svg {
+  flex: none;
+}
+
+.guideBox {
+  gap: 14px;
+  overflow-wrap: anywhere;
+}
+.guideBox h3 {
+  margin-top: 6px;
+}
+.guideLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.guideLinks .chip,
+.guideBox summary,
+.guideBox .circle {
+  min-height: 44px;
+}
+.guideAnswer {
+  padding: 15px;
+  background: #ffffff08;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+}
+.guideAnswer b {
+  display: block;
+  margin: 6px 0;
+}
+.guideBox p {
+  font-size: 15px;
+  line-height: 1.5;
+}
+.askLine {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.askLine input {
+  margin: 0;
+  font-size: 16px;
+  width: 100%;
+  min-width: 0;
+}
+dialog:has(.guideBox, .mealForm, .photoPreview) {
+  max-height: min(94dvh, var(--visible-height, 94dvh));
+}
+@media (max-width: 375px) {
+  .guideLinks .chip {
+    font-size: 13px;
+    padding: 8px;
+  }
+}
+
+.foodDays label {
+  flex-wrap: nowrap;
+  text-align: center;
+}
+.foodDays label svg {
+  flex: none;
+}
+.diary dialog .circle,
+.guideBox .circle,
+.diary .link,
+.guideBox .chip {
+  min-height: 44px;
+  min-width: 44px;
+}
+@media (max-width: 370px), (min-width: 760px) and (max-width: 870px) {
+  .foodDays label {
+    font-size: 14px;
+    gap: 2px;
+  }
+  .foodDays {
+    gap: 4px;
+  }
+  .foodDays label svg {
+    display: none;
+  }
+  .diaryTitle {
+    margin-bottom: 14px;
+  }
+  .dayIntake {
+    gap: 14px;
+    padding: 14px;
+  }
+}
+@media (max-height: 650px) and (max-width: 800px) {
+  .dayIntake {
+    gap: 10px;
+  }
+  .dayIntake .macroRow {
+    padding-top: 12px;
+  }
+  .diaryColumns {
+    gap: 18px;
+  }
+}
+@media (min-width: 801px) and (max-height: 890px) {
+  dialog:has(.mealForm) .sheet {
+    gap: 14px;
+    padding: 18px 24px;
+  }
+  .mealForm {
+    gap: 12px;
+  }
+  .mealForm input:not([type="checkbox"]),
+  .mealForm select {
+    min-height: 44px;
+    margin-top: 4px;
   }
 }

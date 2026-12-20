@@ -50,7 +50,9 @@ import {
 import { approvalRecordKey, createWorkout, fatiguePreview, resumeWorkout, total } from "@/lib/training"
 import { clubEnabled } from "@/lib/club"
 import { Home, Plans, type Screen } from "./Home"
-import { Modal } from "./Shared"
+import { Nutrition } from "./Nutrition"
+import { upsertMeal } from "@/lib/nutrition"
+import { Modal, Library, type LibraryState } from "./Shared"
 import { Setup } from "./Setup"
 import { Active } from "./Active"
 import { Progress, Report } from "./Progress"
@@ -193,7 +195,8 @@ function Session({
   const [metric, showMetric] = useState<"time" | "volume" | "week">()
   const [selectedDay, selectDay] = useState<string>()
   const [weekDate, setWeekDate] = useState<string>()
-  const previous = useRef<Screen>("home")
+  const previous = useRef<Screen[]>([])
+  const [filters, remember] = useState<LibraryState>()
   const positions = useRef<Partial<Record<Screen, number>>>({})
   const header = useRef<HTMLElement>(null)
   const [friends, enableFriends] = useState(false)
@@ -261,7 +264,7 @@ function Session({
     change({ data: { ...current.current.data, ...part } })
   }
 
-  function go(s: Screen) {
+  function go(s: Screen, back = false) {
     if (s === "profile") {
       setProfileOverlay(true)
       return
@@ -274,7 +277,8 @@ function Session({
       showMetric(undefined)
       setWeekDate(undefined)
     }
-    if (!["report", "active", "setup", "auth"].includes(screen)) previous.current = screen
+    if (!back && !["report", "active", "setup", "auth", "profile"].includes(screen))
+      previous.current = [...previous.current.slice(-15), screen]
     positions.current[screen] = window.scrollY
     if (s === "setup") {
       const existing = readSetupDraft(id)
@@ -384,7 +388,7 @@ function Session({
       setConflictPlan({ plan })
       return
     }
-    ask({ plan })
+    ask({ plan: plan && plan.date !== today ? { ...plan, unscheduled: true } : plan })
   }
 
   function begin(plan?: Plan, light = false) {
@@ -671,23 +675,17 @@ function Session({
         {view !== "active" && (
           <header ref={header} className={isFocus ? "simpleHeader" : "appHeader"}>
             <div className="shell top">
-              {view === "setup" ? (
-                <img className="logo" src="/brand/ironix-white.svg" alt="IRONIX" />
-              ) : view === "home" || view === "workouts" || view === "club" ? (
-                <h1>{view === "home" ? "Сводка" : view === "workouts" ? "Тренировка" : "Друзья"}</h1>
+              {view === "setup" || view === "home" ? (
+                <img className="logo" src="/brand/ironix-logo.svg" alt="IRONIX" />
+              ) : view === "workouts" || view === "club" ? (
+                <h1>{view === "workouts" ? "Тренировки" : "Друзья"}</h1>
               ) : (
                 <button
                   className="circle"
                   onClick={() => {
-                    go(
-                      view === "report"
-                        ? origin
-                        : previous.current === view
-                          ? "home"
-                          : previous.current,
-                    )
+                    go(view === "report" ? origin : (previous.current.pop() ?? "home"), true)
                   }}
-                  aria-label="IRONIX — на главную"
+                  aria-label="Назад"
                 >
                   <ChevronLeft />
                 </button>
@@ -785,6 +783,24 @@ function Session({
 
             {view === "home" && <Home key={today} {...props} hasSetupDraft={!!readSetupDraft(id)} />}
             {view === "workouts" && <Workouts {...props} plans={generated} templates={templates} />}
+            {view === "library" && (
+              <>
+                <h1 className="libraryHeading">Упражнения</h1>
+                <Library data={data} initial={filters} remember={remember} />
+              </>
+            )}
+            {view === "nutrition" && (
+              <Nutrition
+                settings={data.settings ?? { profile: starter(today), archive: [], pauses: [] }}
+                today={today}
+                rows={data.meals ?? []}
+                save={(m) => patch({ meals: upsertMeal(current.current.data.meals, m) })}
+                setGoals={(nutritionGoals) => {
+                  const settings = current.current.data.settings
+                  if (settings) patch({ settings: { ...settings, nutritionGoals } })
+                }}
+              />
+            )}
             {view === "plan" && <Plans {...props} />}
             {view === "club" && clubEnabled && <Club data={data} />}
             {view === "setup" && (
@@ -851,7 +867,7 @@ function Session({
         {!isFocus && (
           <>
             {draft && <MiniPlayer draft={draft} resume={() => go("active")} />}
-            <Navigation view={view} friends={friends} go={go} />
+            <Navigation view={view} go={go} />
           </>
         )}
       </div>
@@ -959,6 +975,9 @@ function Session({
 
       {ready && (
         <Modal title="Как вы сегодня?" close={() => ask(undefined)}>
+          {ready.plan && ready.plan.date !== today && (
+            <p>Сегодня это дополнительное занятие. Дата в плане останется без изменений.</p>
+          )}
           {!ready.state ? (
             <>
               {recoveryReason(data, today) && <p>{recoveryReason(data, today)}</p>}

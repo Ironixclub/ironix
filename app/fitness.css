@@ -8,7 +8,7 @@ strong {
 }
 h1 {
   font-size: 2.125rem;
-  font-weight: 800;
+  font-weight: 650;
   letter-spacing: -0.04em;
 }
 h2 {
@@ -30,7 +30,7 @@ small {
 }
 .link,
 .secondary {
-  color: var(--lime);
+  color: var(--ix-accent);
 }
 .secondary {
   min-height: 48px;
@@ -51,7 +51,7 @@ small {
 :is(.chip, .option):is(.on, [aria-pressed="true"]),
 .option.on b {
   background: var(--ix-highlight);
-  color: var(--lime);
+  color: var(--ix-accent);
 }
 .avatar,
 .account,
@@ -81,7 +81,7 @@ small {
 }
 .circle.launch,
 .circle.launch:hover:not(:disabled) {
-  background: var(--lime);
+  background: var(--ix-accent);
   color: black;
 }
 .launch svg {
@@ -90,7 +90,7 @@ small {
 .appHeader {
   position: sticky;
   top: 0;
-  background: #000;
+  background: var(--ix-bg);
   z-index: 10;
 }
 .appHeader.compact {
@@ -125,7 +125,7 @@ small {
 }
 .chain {
   font-weight: 700;
-  color: var(--lime);
+  color: var(--ix-accent);
   gap: 4px;
   min-width: 44px;
 }
@@ -208,7 +208,7 @@ main.shell {
   stroke-width: 2.35;
 }
 .bottomNav .chosen {
-  color: var(--lime);
+  color: var(--ix-accent);
 }
 .lens {
   position: absolute;
@@ -240,7 +240,7 @@ main.shell {
   border-radius: 28px;
   min-height: 48px;
   background: #29292b;
-  color: var(--lime);
+  color: var(--ix-accent);
   padding: 8px 16px;
   box-shadow: 0 4px 16px #0006;
 }
@@ -253,7 +253,7 @@ main.shell {
 }
 .miniPlayer span,
 .controlsTime {
-  color: var(--yellow);
+  color: var(--ix-time);
 }
 dialog {
   background: var(--ix-panel);
@@ -363,7 +363,7 @@ dialog::backdrop {
   position: relative;
 }
 .periods button[aria-pressed="true"] {
-  color: var(--lime);
+  color: var(--ix-accent);
 }
 /* Summary and training */
 .summary,
@@ -431,23 +431,23 @@ dialog::backdrop {
 }
 .weekPicker button[aria-current] b,
 .monthPick [aria-current] {
-  color: var(--lime);
-  box-shadow: inset 0 0 0 2px var(--lime);
+  color: var(--ix-accent);
+  box-shadow: inset 0 0 0 2px var(--ix-accent);
 }
 .weekPicker button[aria-pressed="true"] b,
 .monthPick [aria-pressed="true"] {
   color: black;
-  background: var(--lime);
+  background: var(--ix-accent);
   border-radius: 50%;
 }
 .weekPicker [aria-current] {
-  color: var(--lime);
+  color: var(--ix-accent);
 }
 .weekPicker i {
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: var(--lime);
+  background: var(--ix-accent);
 }
 .weekPicker svg {
   width: 14px;
@@ -457,14 +457,14 @@ dialog::backdrop {
 }
 .trainingCard {
   border-radius: 24px;
-  background: var(--olive);
+  background: var(--ix-surface);
   padding: 17px 18px 18px;
   gap: 12px;
 }
 .glyphs {
   display: flex;
   gap: 5px;
-  color: var(--lime);
+  color: var(--ix-accent);
   align-items: center;
   flex: none;
 }
@@ -475,18 +475,18 @@ dialog::backdrop {
 }
 .trainingCard .circle:not(.launch),
 .trainingCard .secondary {
-  background: #222d05;
+  background: var(--ix-raised);
 }
 .trainingCard strong {
-  font-weight: 800;
+  font-weight: 650;
   letter-spacing: -0.036em;
   font-size: 1.4375rem;
 }
 .trainingCard small {
-  color: #c0c5af;
+  color: var(--ti);
 }
 .trainingCard > svg {
-  color: var(--lime);
+  color: var(--ix-accent);
   width: 40px;
   height: 40px;
 }
@@ -515,8 +515,8 @@ dialog::backdrop {
   overflow-wrap: anywhere;
 }
 .trainingCard .cardPair button {
-  background: #222d05;
-  color: #f3f7e8;
+  background: var(--ix-raised);
+  color: var(--ti);
 }
 .workoutList .trainingCard {
   min-height: 202px;
@@ -620,7 +620,7 @@ dialog::backdrop {
   letter-spacing: -0.03em;
 }
 .mint {
-  color: #35dac6;
+  color: var(--ix-graph);
 }
 .stat {
   display: flex;
@@ -628,7 +628,7 @@ dialog::backdrop {
   align-items: flex-start;
   gap: 4px;
   min-height: 110px;
-  color: var(--lime);
+  color: var(--ix-accent);
 }
 .stat small {
   font-size: 0.875rem;
@@ -646,10 +646,10 @@ dialog::backdrop {
   font-size: 0.68em;
 }
 .volume {
-  color: #bb90ff;
+  color: var(--ti);
 }
 .stat.time {
-  color: #26b6ff;
+  color: var(--ix-graph);
   letter-spacing: inherit;
 }
 .bars {
@@ -826,11 +826,11 @@ dialog::backdrop {
   position: absolute;
   inset: 0;
   fill: none;
-  stroke: #1c3400;
+  stroke: var(--ix-raised);
   stroke-width: 8;
 }
 .counter circle + circle {
-  stroke: var(--lime);
+  stroke: var(--ix-accent);
   stroke-linecap: round;
   animation: run 3s linear forwards;
 }
@@ -885,7 +885,7 @@ main.shell.activeMain {
 }
 .setCard .cue {
   font-size: 1.0625rem;
-  color: var(--lime);
+  color: var(--ix-accent);
   letter-spacing: -0.02em;
   font-weight: 700;
   text-transform: none;
@@ -968,7 +968,7 @@ main.shell.activeMain {
   font-size: 1.9rem;
   letter-spacing: -0.04em;
   font-weight: 550;
-  color: var(--yellow);
+  color: var(--ix-time);
   text-align: center;
 }
 .controlsTime {
@@ -984,7 +984,7 @@ main.shell.activeMain {
   stroke-width: 9;
 }
 .restDisc strong {
-  color: var(--yellow);
+  color: var(--ix-time);
 }
 .restDisc .cue {
   font-size: min(0.875rem, 6.2cqw);
@@ -1058,25 +1058,25 @@ main.shell.activeMain {
 /* Form controls */
 input[type="checkbox"],
 progress {
-  accent-color: var(--lime);
+  accent-color: var(--ix-accent);
 }
 progress::-webkit-progress-value,
 input[type="range"]::-webkit-slider-thumb {
-  background: var(--lime);
+  background: var(--ix-accent);
 }
 .formatSwitch[aria-checked="true"] span,
 .weekStrip button[aria-pressed="true"],
 .switcher:not(.periods) button[aria-pressed="true"] {
-  background: var(--lime);
+  background: var(--ix-accent);
   color: #060800;
 }
 .geargrid button.picked {
   background: var(--ix-highlight);
-  color: var(--lime);
+  color: var(--ix-accent);
   box-shadow: none;
 }
 .geargrid button.picked svg {
-  background: var(--lime);
+  background: var(--ix-accent);
   color: black;
 }
 .setup input[autocomplete="given-name"] {
@@ -1087,10 +1087,10 @@ input[type="range"]::-webkit-slider-thumb {
   background: var(--ix-raised);
 }
 .setup .option.on {
-  background: #243200;
+  background: var(--ix-raised);
 }
 .setup .option.on b {
-  color: var(--lime);
+  color: var(--ix-accent);
   background: none;
 }
 .coach .exerciseNav {
@@ -1124,7 +1124,7 @@ input[type="range"]::-webkit-slider-thumb {
 input:not([type="checkbox"]):not([type="range"]):focus-visible,
 textarea:focus-visible,
 select:focus-visible {
-  outline: 2px solid var(--lime);
+  outline: 2px solid var(--ix-accent);
   outline-offset: 2px;
 }
 @media (max-height: 630px) {
@@ -1167,5 +1167,401 @@ select:focus-visible {
 @media (min-width: 960px) {
   .sessionDock {
     padding-inline: 16px;
+  }
+}
+
+/* Titanium Glass 2.0 */
+body {
+  background: radial-gradient(ellipse 80% 480px at 66% 0, #25252765, transparent), var(--ix-bg);
+}
+.appHeader,
+.simpleHeader {
+  background: var(--ix-bg);
+}
+.appHeader.compact {
+  background: rgb(13 14 16/0.93);
+}
+.appHeader .logo,
+.simpleHeader .logo {
+  width: 116px;
+}
+.appHeader .compact h1,
+.compact .top h1 {
+  transform: none;
+}
+.avatar,
+.circle:not(.launch),
+.panel,
+.fitnessTile .tileFace,
+.trainingCard,
+dialog {
+  border: 1px solid var(--edge);
+  box-shadow: var(--ix-fine);
+}
+.panel,
+.fitnessTile .tileFace {
+  background: var(--ix-panel);
+}
+.primary,
+.circle.launch {
+  background: var(--ix-metal);
+  color: #171613;
+  box-shadow:
+    inset 0 1px 1px #fff8,
+    0 4px 14px #0003;
+  letter-spacing: -0.02em;
+}
+.primary,
+.secondary,
+.outline,
+.cardPair button {
+  border-radius: 16px;
+}
+.primary:disabled {
+  color: #d0ccca;
+  background: #38383a;
+  opacity: 1;
+}
+button:focus-visible,
+input:focus-visible,
+summary:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--ti);
+  outline-offset: 2px;
+}
+.glass {
+  background: var(--ix-glass);
+  border: 1px solid #ffffff29;
+  box-shadow:
+    inset 0 1px 1px #ffffff1f,
+    0 10px 30px #0007;
+  backdrop-filter: blur(22px);
+}
+.bottomNav,
+.miniPlayer {
+  width: min(calc(100% - 16px), 490px);
+  border-radius: 26px;
+}
+.bottomNav button {
+  min-width: 0;
+  color: var(--muted);
+  font-weight: 530;
+  font-size: clamp(9px, 2.68vw, 12px);
+  padding: 0;
+}
+.bottomNav button svg {
+  width: 22px;
+  height: 22px;
+  stroke-width: 1.8;
+}
+.bottomNav .chosen {
+  color: #171613;
+}
+.bottomNav .lens::before,
+.bottomNav.tracking .lens::before {
+  background: var(--ix-metal);
+  border-radius: 21px;
+  inset: 0 2px;
+}
+.miniPlayer {
+  padding-inline: 16px;
+  gap: 9px;
+}
+.miniPlayer small {
+  white-space: nowrap;
+  color: var(--ti);
+}
+.summaryStart,
+.tileColumn,
+.workoutList {
+  gap: 16px;
+}
+.greeting button,
+.nextMoves .link,
+.trainingCard .link {
+  min-height: 44px;
+}
+.greeting b {
+  font-weight: 560;
+  font-size: 18px;
+}
+.tileFace .tileBody {
+  border-radius: inherit;
+}
+.summaryStart .trainingCard {
+  background:
+    linear-gradient(155deg, #ffffff0c, transparent 42%),
+    radial-gradient(ellipse 72% 84% at 93% -28%, #f7e5c359, transparent),
+    linear-gradient(116deg, #29292b, #1a1b1e 64%, #201f20);
+  border-color: #ede3d143;
+  box-shadow:
+    inset 0 1px #fff2,
+    inset 0 -1px #ffffff05,
+    0 16px 34px #0003;
+  padding: clamp(18px, 4.3vw, 32px);
+  gap: 15px;
+  position: relative;
+  isolation: isolate;
+}
+.summaryStart .trainingCard:before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  inset: 0;
+  z-index: -1;
+  opacity: 0.22;
+  border-radius: inherit;
+  background: repeating-linear-gradient(95deg, #ffffff0c 0 1px, transparent 1px 4px);
+}
+.trainingCard strong {
+  font-weight: 615;
+  line-height: 1.13;
+  font-size: clamp(22px, 5vw, 30px);
+}
+.summaryStart .trainingCard strong {
+  font-size: clamp(25px, 6.7vw, 38px);
+  text-wrap: balance;
+}
+.trainingCard small {
+  color: #c6c3bf;
+  line-height: 1.5;
+}
+.trainingCard .eyebrow,
+.dayStamp {
+  color: var(--ti);
+  font-weight: 530;
+  font-size: 14px;
+}
+.dayStamp {
+  display: block;
+  margin-bottom: 9px;
+}
+.nextMoves {
+  padding: 0 3px;
+}
+.nextMoves .item {
+  padding: 10px 0;
+}
+.nextMoves .item .pose,
+.library .item .pose {
+  width: clamp(82px, 23vw, 108px);
+}
+.nextMoves .item b,
+.library .item b {
+  font-size: 16px;
+  font-weight: 580;
+}
+.glyphs {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.glyphs .pose {
+  display: block;
+  width: clamp(61px, 17vw, 89px);
+}
+.planBar {
+  grid-column: 1/-1;
+}
+.workoutList .trainingCard {
+  justify-content: space-between;
+  gap: 14px;
+}
+.workoutList .cardPair:has(> :only-child),
+.tileColumn > .cardPair:has(> :only-child) {
+  grid-template-columns: 1fr;
+}
+.weekBrief {
+  display: grid;
+  width: 100%;
+  gap: 10px;
+}
+.weekBrief strong {
+  font-size: 22px;
+  font-weight: 560;
+}
+.weekBrief progress {
+  display: block;
+  width: 100%;
+  height: 6px;
+  border-radius: 5px;
+  background: var(--ix-raised);
+  appearance: none;
+  border: none;
+}
+.weekBrief progress::-webkit-progress-bar {
+  background: #ffffff14;
+  border-radius: 5px;
+}
+.weekBrief progress::-webkit-progress-value {
+  background: var(--ix-metal);
+  border-radius: 5px;
+}
+.weekDetail {
+  display: grid;
+  gap: 12px;
+}
+.weekDetail .numbers {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  row-gap: 18px;
+}
+.weekDetail .numbers > * {
+  min-width: 0;
+}
+.libraryHeading {
+  margin: 0 0 18px;
+}
+.geargrid button .gear {
+  width: clamp(94px, 25vw, 134px);
+}
+@media (max-width: 360px) {
+  .bottomNav,
+  .miniPlayer {
+    width: calc(100% - 8px);
+  }
+  .bottomNav button span {
+    letter-spacing: -0.04em;
+  }
+  .weekDetail .numbers {
+    grid-template-columns: 1fr 1fr;
+  }
+  .summaryStart .trainingCard {
+    padding: 15px;
+  }
+  .weekPicker button {
+    min-width: 0;
+  }
+}
+@media (min-width: 960px) {
+  .appFrame:not(.focusMode) {
+    --rail: clamp(192px, 17vw, 252px);
+    padding-left: var(--rail);
+    --gutter: clamp(20px, 3vw, 48px);
+  }
+  .appFrame:not(.focusMode) .shell {
+    max-width: 1290px;
+  }
+  .appFrame:not(.focusMode) main.shell {
+    padding-block: 14px 60px;
+  }
+  .hasDraft:not(.focusMode) main.shell {
+    padding-bottom: 150px;
+  }
+  .appFrame:not(.focusMode) .appHeader {
+    background: transparent;
+  }
+  .appFrame:not(.focusMode) .appHeader.compact {
+    background: rgb(13 14 16/0.91);
+  }
+  .appHeader .logo {
+    visibility: hidden;
+  }
+  .bottomNav.glass {
+    inset: 0 auto 0 0;
+    height: 100dvh;
+    width: var(--rail);
+    background: var(--ix-back);
+    box-shadow: none;
+    border: 0;
+    border-right: 1px solid var(--edge);
+    border-radius: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 104px 16px 15px;
+    gap: 6px;
+  }
+  .bottomNav:before {
+    content: "";
+    position: absolute;
+    top: 29px;
+    left: 28px;
+    background: url(/brand/ironix-logo.svg) center left/contain no-repeat;
+    width: 128px;
+    height: 26px;
+  }
+  .bottomNav button {
+    flex: 0 0 52px;
+    flex-direction: row;
+    justify-content: flex-start;
+    width: 100%;
+    padding-inline: 16px;
+    gap: 12px;
+    font-size: 15px;
+    border-radius: 14px;
+  }
+  .bottomNav button:hover {
+    background: #ffffff0a;
+  }
+  .bottomNav .lens {
+    inset: 104px 16px auto;
+    transform: translateY(calc(var(--pos) * 58px)) !important;
+    height: 52px;
+    width: auto !important;
+  }
+  .bottomNav .lens:before {
+    border-radius: 14px;
+    inset: 0;
+  }
+  .miniPlayer {
+    left: var(--rail);
+    bottom: 24px;
+  }
+  .summary:not(.editing) {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    gap: clamp(20px, 3vw, 42px);
+  }
+  .tileColumn {
+    padding-top: 5px;
+  }
+  .appFrame:not(.focusMode) .top {
+    height: 82px;
+  }
+  .trainingCard .primary {
+    margin-top: 8px;
+  }
+  .workoutList .trainingCard {
+    padding: 24px;
+  }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .glass,
+  .appHeader.compact,
+  dialog,
+  .summaryStart .trainingCard {
+    background: var(--ix-back) !important;
+    backdrop-filter: none !important;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .enter,
+  .guideAnswer,
+  .mealLine {
+    animation: revealV2 0.21s ease-out;
+  }
+  .summaryStart .trainingCard,
+  .coachHeader,
+  .setCard,
+  .intakeTotal strong {
+    animation: revealV2 0.25s ease-out;
+  }
+  button {
+    transition:
+      background-color 0.14s,
+      color 0.14s,
+      filter 0.1s,
+      transform 0.1s;
+  }
+  button:active:not(:disabled) {
+    transform: scale(0.982);
+  }
+  @keyframes revealV2 {
+    from {
+      opacity: 0.55;
+      transform: translateY(5px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
   }
 }

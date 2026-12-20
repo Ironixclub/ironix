@@ -1,9 +1,10 @@
+import { exercise, muscles } from "@/lib/catalog"
+import { calibration } from "@/lib/program"
 import { useLayoutEffect, useRef, useState, type PointerEvent } from "react"
 import {
   ArrowDown,
   ArrowUp,
   CalendarDays,
-  ChartNoAxesCombined,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -21,7 +22,7 @@ import { weekStats, planFinished } from "@/lib/week"
 import { totals } from "@/lib/training"
 import { defaultTiles, readTiles, saveLocal, tileNames, type Tile, type Template } from "@/lib/storage"
 import { Glyphs, PlanDetails, PlanFacts, fromPlan } from "./Workouts"
-import { Modal } from "./Shared"
+import { ExRow, Details, Modal } from "./Shared"
 import type { HomeProps } from "./Home"
 
 const week = (date: string) => Array.from({ length: 7 }, (_, i) => add(monday(date), i))
@@ -159,6 +160,22 @@ export function Summary({
   const done =
     data.history.find((w) => planFinished(w, date)) ?? data.history.find((w) => w.date === date)
   const current = date === today
+  const [movement, show] = useState("")
+  const calibrating = current && !!data.settings?.needsCalibration && !!profile && !draft
+  const nextPlan = plans.find(
+    (x) =>
+      x.date > date &&
+      x.ids.length &&
+      !isPaused(data.settings, x.date) &&
+      !data.history.some((w) => planFinished(w, x.date)),
+  )
+  const upcoming =
+    calibrating && profile
+      ? calibration(profile, today, data)
+      : planned && (!done || !planFinished(done, date))
+        ? planned
+        : nextPlan
+  const inProgress = draft?.items[draft.current ?? 0]
   const stats = weekStats(data, date, today, plans, configured)
   const { days, sessions, sums, work } = stats
   const minutes = Math.round(sums.ms / 60000)
@@ -359,10 +376,10 @@ export function Summary({
               Сегодня
             </button>
           )}
-          {current && draft ? (
+          {calibrating ? null : current && draft ? (
             <article className="trainingCard">
-              <Glyphs ids={draft.items.map((m) => m.id)} />
-              <strong>{draft.title}</strong>
+              <small className="eyebrow">Незавершённая тренировка</small>
+              <strong>{inProgress ? exercise(inProgress.id).name : draft.title}</strong>
               <small>
                 {draft.pausedAt ? "Занятие на паузе" : "Идёт тренировка"} · {totals([draft]).sets} подх.
               </small>
@@ -370,7 +387,7 @@ export function Summary({
                 Продолжить тренировку
               </button>
             </article>
-          ) : done && (!planned || done.planned === date || !current) ? (
+          ) : done && (!planned || planFinished(done, date) || !current) ? (
             <article className="trainingCard">
               <Glyphs ids={done.items.map((m) => m.id)} />
               <strong>{done.title}</strong>
@@ -384,7 +401,12 @@ export function Summary({
           ) : planned ? (
             <article className="trainingCard">
               <div className="between">
-                <Glyphs ids={planned.ids} />
+                <small className="eyebrow">
+                  {current ? "Сегодня" : dateLabel(date, true)} ·{" "}
+                  {Array.from(new Set(planned.ids.map((id) => muscles[exercise(id).main])))
+                    .slice(0, 3)
+                    .join(" · ")}
+                </small>
                 {current && (
                   <button
                     className="circle"
@@ -416,12 +438,47 @@ export function Summary({
                   : "День отдыха"}
               </strong>
               <small>Отдых не прерывает серию.</small>
-              <button className="primary" onClick={() => go("workouts")}>
-                Выбрать тренировку
+              {nextPlan && (
+                <button className="planName" onClick={() => showDetails(nextPlan)}>
+                  <b>
+                    {dateLabel(nextPlan.date, true)} · {nextPlan.title}
+                  </b>
+                  <PlanFacts plan={nextPlan} />
+                </button>
+              )}
+              <button className="primary" onClick={() => go("plan")}>
+                Открыть план
               </button>
+              {current && (
+                <button className="link" onClick={() => start()}>
+                  Свободная тренировка сегодня
+                </button>
+              )}
             </article>
           ) : null}
           {current && children}
+          {upcoming && profile && !draft && (
+            <div className="nextMoves">
+              <div className="between">
+                <b>
+                  {calibrating
+                    ? "На калибровке"
+                    : upcoming === planned
+                      ? "В тренировке"
+                      : "Далее по плану"}
+                </b>
+                <button className="link" onClick={() => showDetails(upcoming)}>
+                  Все · {upcoming.ids.length}
+                </button>
+              </div>
+              {upcoming.ids.slice(0, 3).map((id) => (
+                <ExRow key={id} id={id} click={() => show(id)} />
+              ))}
+            </div>
+          )}
+          {movement && (
+            <Details data={data} id={movement} close={() => show("")} planTitle={upcoming?.title} />
+          )}
           {!current && !profile && !done && <p>Нет записей за этот день.</p>}
         </div>
       )}
@@ -546,10 +603,6 @@ export function Summary({
               <button onClick={() => go("plan")}>
                 <CalendarDays />
                 План
-              </button>
-              <button onClick={() => go("progress")}>
-                <ChartNoAxesCombined />
-                Прогресс
               </button>
             </div>
           </>

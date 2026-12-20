@@ -1,6 +1,6 @@
 import type { Template } from "@/lib/storage"
 import { Summary } from "./Summary"
-import { Glyphs } from "./Workouts"
+
 import { useLayoutEffect, useRef, useState } from "react"
 import {
   ArrowDown,
@@ -139,11 +139,14 @@ export function Home(props: Parameters<typeof Summary>[0] & { hasSetupDraft: boo
     <Summary {...props}>
       {!configured && !draft && data.history.length === 0 && (
         <article className="trainingCard">
-          <Glyphs ids={[]} />
-          <strong>С чего начать?</strong>
-          <small>Настройте план на четыре недели или выберите упражнения в зале.</small>
+          <small className="eyebrow">Персональная программа</small>
+          <strong>Ваш план на четыре недели</strong>
+          <small>
+            Подберём упражнения под вашу цель, расписание и оборудование. Записанные подходы помогут
+            выбрать рабочие веса.
+          </small>
           <button className="primary" onClick={() => go("setup")}>
-            {props.hasSetupDraft ? "Продолжить настройку" : "Составить план"}
+            {props.hasSetupDraft ? "Продолжить настройку" : "Настроить план"}
           </button>
           <button className="secondary" onClick={() => start()}>
             Свободная тренировка
@@ -156,7 +159,7 @@ export function Home(props: Parameters<typeof Summary>[0] & { hasSetupDraft: boo
       {!configured && !draft && data.history.length > 0 && (
         <div className="cardPair">
           <button onClick={() => go("setup")}>
-            {props.hasSetupDraft ? "Продолжить настройку" : "Составить план"}
+            {props.hasSetupDraft ? "Продолжить настройку" : "Настроить план"}
           </button>
           <button onClick={() => go("workouts")}>Тренировки</button>
         </div>
@@ -164,36 +167,34 @@ export function Home(props: Parameters<typeof Summary>[0] & { hasSetupDraft: boo
       {demo && (
         <DemoPreviewModal today={today} close={() => setDemo(false)} setup={() => go("setup")} />
       )}
-      {configured && !draft && next && data.history.some((w) => w.date === today) && (
-        <button className="nextSession" onClick={() => go("plan")}>
-          <span>
-            <small>Далее · {dateLabel(next.date, true)}</small>
-            <b>{next.title}</b>
-          </span>
-          <ChevronRight />
-        </button>
-      )}
+      {configured &&
+        !draft &&
+        !calibrationPlan &&
+        next &&
+        data.history.some((w) => w.date === today) && (
+          <button className="nextSession" onClick={() => go("plan")}>
+            <span>
+              <small>Далее · {dateLabel(next.date, true)}</small>
+              <b>{next.title}</b>
+            </span>
+            <ChevronRight />
+          </button>
+        )}
       {calibrationPlan && calibrationPlan.ids.length > 0 && (
-        <section className="panel content between wrap">
-          <div className="stack" style={{ gap: 4 }}>
-            <span className="kicker">По желанию</span>
-            <b>Доступен отдельный замер весов</b>
-            <small>
-              Можно пройти замер сейчас ({countExercises(calibrationPlan.ids.length)}) или вводить веса
-              постепенно в плановых занятиях.
-            </small>
-          </div>
-          <div className="row wrap">
-            <button className="secondary" onClick={() => start(calibrationPlan)}>
-              Начать замер
-            </button>
-            <button className="link" onClick={skipCalibration}>
-              Пропустить
-            </button>
-          </div>
-        </section>
+        <article className="trainingCard">
+          <small className="eyebrow">
+            Стартовые веса · {countExercises(calibrationPlan.ids.length)}
+          </small>
+          <strong>Калибровочная тренировка</strong>
+          <small>Запишите несколько комфортных подходов. Проверять максимум не нужно.</small>
+          <button className="primary" onClick={() => start(calibrationPlan)}>
+            Начать калибровку
+          </button>
+          <button className="link" onClick={skipCalibration}>
+            Определить веса во время тренировок
+          </button>
+        </article>
       )}
-
       {review && review.ids.length > 0 && (
         <section className="panel content stack">
           <h2>Сверить рабочие веса?</h2>

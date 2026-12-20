@@ -13,22 +13,18 @@ import {
   Trash2,
 } from "lucide-react"
 import { bodyweight, exercise } from "@/lib/catalog"
-import { type Data, type Plan, type Prescription } from "@/lib/model"
-import { allowed, target } from "@/lib/program"
+import { add, dateLabel, type Data, type Plan, type Prescription } from "@/lib/model"
+import { isPaused, allowed, target } from "@/lib/program"
 import { templateSchema, type Template } from "@/lib/storage"
 import { defaultLoadMode, numberOf, weightLabel } from "@/lib/training"
-import { Library, Modal, Details } from "./Shared"
+import { Illustration, Library, Modal, Details } from "./Shared"
 import type { HomeProps } from "./Home"
 
 export function Glyphs({ ids }: { ids: string[] }) {
   return (
     <span className="glyphs" aria-hidden>
       {ids.length ? (
-        ids
-          .slice(0, 3)
-          .map((id, i) => (
-            <img key={id + i} alt="" width="46" height="46" src={"/fitness/exercises/" + id + ".svg"} />
-          ))
+        ids.slice(0, 3).map((id, i) => <Illustration key={id + i} id={id} />)
       ) : (
         <Dumbbell />
       )}
@@ -140,35 +136,63 @@ export function Workouts({
   configured,
 }: HomeProps & { templates: Template[]; editTemplate: (t: Template) => void }) {
   const [details, show] = useState<Plan>()
-  const [catalog, open] = useState(false)
-  const cards = templates
+  const [early, confirm] = useState<Plan>()
+  const personal = templates
     .filter((t) => !t.date && !t.key.startsWith("plan:"))
     .map((t) => {
       const template = resolveTemplate(templates, t.key, today)!
       return { template, plan: asPlan(template, data, today) }
     })
+  const cards: typeof personal = []
   const seen = new Set<string>()
   for (const p of [...plans.filter((p) => p.date >= today), ...plans.filter((p) => p.date < today)]) {
     const key = planKey(p)
-    if (!p.ids.length || seen.has(key)) continue
+    if (
+      p.date < today ||
+      isPaused(data.settings, p.date) ||
+      data.history.some((w) => w.planned === p.date) ||
+      !p.ids.length ||
+      seen.has(key)
+    )
+      continue
     seen.add(key)
-    const template = resolveTemplate(templates, key, today)
+    const template = resolveTemplate(templates, key, p.date)
     cards.push({
       template: template ?? fromPlan(p, data),
-      plan: template ? asPlan(template, data, today, p) : p,
+      plan: template ? asPlan(template, data, p.date, p) : p,
     })
   }
   return (
     <div className="workoutList">
-      {cards.map(({ template, plan }) => (
+      <div className="planBar between wrap">
+        <h2>Личный план</h2>
+        <button className="secondary" onClick={() => go(configured ? "plan" : "setup")}>
+          <CalendarDays />
+          {configured ? "План" : "Составить план"}
+        </button>
+      </div>
+      {[...cards, ...personal].map(({ template, plan }) => (
         <article key={template.key} className="trainingCard">
           <div className="between">
-            <Glyphs ids={plan.ids} />
+            <div>
+              <small className="dayStamp">
+                {plan.unscheduled
+                  ? "Своя тренировка"
+                  : (plan.date === today
+                      ? "Сегодня"
+                      : plan.date === add(today, 1)
+                        ? "Завтра"
+                        : "По плану") +
+                    " · " +
+                    dateLabel(plan.date, true)}
+              </small>
+              <Glyphs ids={plan.ids} />
+            </div>
             <button
               className="circle launch"
               disabled={!plan.ids.length}
               aria-label={"Начать · " + plan.title}
-              onClick={() => start(plan)}
+              onClick={() => (plan.date > today ? confirm(plan) : start(plan))}
             >
               <Play fill="currentColor" />
             </button>
@@ -201,17 +225,14 @@ export function Workouts({
           </button>
         </div>
         <div className="planName">
+          <small>Вне расписания</small>
           <strong>Свободная тренировка</strong>
           <small>Добавляйте упражнения по ходу занятия</small>
         </div>
         <div className="cardPair">
-          <button onClick={() => open(true)}>
+          <button onClick={() => go("library")}>
             <BookOpen />
             Каталог
-          </button>
-          <button onClick={() => go(configured ? "plan" : "setup")}>
-            <CalendarDays />
-            {configured ? "План" : "Составить план"}
           </button>
         </div>
       </article>
@@ -220,9 +241,21 @@ export function Workouts({
         Своя тренировка
       </button>
       {details && <PlanDetails plan={details} data={data} close={() => show(undefined)} />}
-      {catalog && (
-        <Modal title="Каталог" close={() => open(false)}>
-          <Library data={data} />
+      {early && (
+        <Modal title="Выполнить сегодня?" close={() => confirm(undefined)}>
+          <p>
+            {early.title} · {dateLabel(early.date, true)}. Это будет дополнительная тренировка. Занятие
+            в расписании останется на своей дате.
+          </p>
+          <button
+            className="primary"
+            onClick={() => {
+              confirm(undefined)
+              start({ ...early, unscheduled: true })
+            }}
+          >
+            Начать вне плана
+          </button>
         </Modal>
       )}
     </div>
