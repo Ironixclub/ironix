@@ -17,7 +17,8 @@ import {
 } from "lucide-react"
 import { add, clock, dateLabel, local, monday, weekDays, type Plan } from "@/lib/model"
 import { generate, isPaused, streak } from "@/lib/program"
-import { totals, working } from "@/lib/training"
+import { weekStats, planFinished } from "@/lib/week"
+import { totals } from "@/lib/training"
 import { defaultTiles, readTiles, saveLocal, tileNames, type Tile, type Template } from "@/lib/storage"
 import { Glyphs, PlanDetails, PlanFacts, fromPlan } from "./Workouts"
 import { Modal } from "./Shared"
@@ -79,61 +80,6 @@ function Calendar({
     </Modal>
   )
 }
-function Rings({ metrics }: { metrics: [string, number, number, string][] }) {
-  const colors = ["#ff275d", "var(--lime)", "#00e5ec"]
-  return (
-    <div className="weekRings">
-      <svg viewBox="0 0 144 144" aria-hidden>
-        {metrics.map(([label, n, goal], i) => {
-          const r = 62 - i * 19
-          return (
-            <g key={label} stroke={colors[i]} fill="none" strokeWidth="17">
-              <circle cx="72" cy="72" r={r} opacity=".19" />
-              {goal > 0 && n > 0 && (
-                <circle
-                  className="ringFill"
-                  cx="72"
-                  cy="72"
-                  r={r}
-                  pathLength="100"
-                  strokeDasharray={Math.min(100, (n / goal) * 100) + " 100"}
-                  strokeLinecap="round"
-                  transform="rotate(-90 72 72)"
-                />
-              )}
-              <g
-                transform={"translate(72 " + (72 - r) + ")"}
-                stroke={n && goal ? "#111" : "currentColor"}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="1.65"
-                opacity={n && goal ? 1 : 0.6}
-              >
-                {i === 2 ? (
-                  <path d="M0 5V-5m-4 4 4-4 4 4" />
-                ) : (
-                  <path d={i ? "M-6 0H1M-2 -4L2 0 -2 4M2 -4L6 0 2 4" : "M-5 0H5M1 -4L5 0 1 4"} />
-                )}
-              </g>
-            </g>
-          )
-        })}
-      </svg>
-      <span>
-        {metrics.map(([label, n, goal, unit], i) => (
-          <span key={label}>
-            {label}
-            <strong style={{ color: colors[i] }}>
-              {n}
-              {goal > 0 ? "/" + goal : ""}
-              {unit}
-            </strong>
-          </span>
-        ))}
-      </span>
-    </div>
-  )
-}
 export function Bars({ values, labels }: { values: number[]; labels: string[] }) {
   const max = Math.max(1, ...values)
   return (
@@ -168,7 +114,9 @@ type Props = HomeProps & {
   units: string
   editTemplate: (t: Template) => void
   templateFor: (p: Plan) => Template | undefined
-  openMetric: (metric: "time" | "volume") => void
+  openMetric: (metric: "time" | "volume" | "week", date: string) => void
+  selectedDay: string
+  selectDay: (d: string) => void
 }
 export function Summary({
   owner,
@@ -185,9 +133,10 @@ export function Summary({
   editTemplate,
   templateFor,
   openMetric,
+  selectedDay: date,
+  selectDay: select,
 }: Props & { children?: React.ReactNode }) {
-  const [date, select] = useState(today),
-    [calendar, showCalendar] = useState(false),
+  const [calendar, showCalendar] = useState(false),
     [details, showDetails] = useState<Plan>()
   const [saved, save] = useState(() => readTiles(owner)),
     [pending, setPending] = useState<Tile[]>(),
@@ -207,24 +156,11 @@ export function Summary({
   const schedule = (d: string) =>
     isPaused(data.settings, d) ? undefined : blocks.find((p) => p.date === d && p.ids.length)
   const planned = schedule(date)
-  const done = data.history.find((w) => w.planned === date) ?? data.history.find((w) => w.date === date)
+  const done =
+    data.history.find((w) => planFinished(w, date)) ?? data.history.find((w) => w.date === date)
   const current = date === today
-  const days = week(today)
-  const sessions = data.history.filter((w) => days.includes(w.date) && w.date <= today)
-  const sums = totals(sessions)
-  const work = sessions
-    .flatMap((w) => w.items)
-    .flatMap((m) => m.sets)
-    .filter(working).length
-  const targets = days
-    .map((d) =>
-      isPaused(data.settings, d) ? undefined : around(d).find((p) => p.date === d && p.ids.length),
-    )
-    .filter((p): p is Plan => !!p)
-  const sets = targets.reduce(
-    (n, p) => n + (p.custom?.reduce((s, x) => s + x.sets, 0) ?? p.ids.length * p.target.sets),
-    0,
-  )
+  const stats = weekStats(data, date, today, plans, configured)
+  const { days, sessions, sums, work } = stats
   const minutes = Math.round(sums.ms / 60000)
   const latest = data.history[0]
   const chain = configured ? streak(data, today) : 0
@@ -232,13 +168,20 @@ export function Summary({
     switch (key) {
       case "rings":
         return (
-          <Rings
-            metrics={[
-              ["Тренировки", sessions.length, targets.length, ""],
-              ["Подходы", work, sets, ""],
-              ["Время", minutes, targets.reduce((n, p) => n + p.minutes, 0), " мин"],
-            ]}
-          />
+          <span className="weekBrief">
+            <small>
+              {dateLabel(days[0])} — {dateLabel(days[6])}
+            </small>
+            <strong>
+              {stats.planned
+                ? "По плану · " + stats.completed + "/" + stats.planned
+                : "Без плановых занятий"}
+            </strong>
+            <progress value={stats.completed} max={stats.planned || 1} />
+            <small>
+              Всего занятий · {sessions.length}　Рабочих подходов · {work}
+            </small>
+          </span>
         )
       case "volume":
       case "time": {
@@ -505,7 +448,8 @@ export function Summary({
                   aria-label={tileNames[key]}
                   onClick={() => {
                     if (!editing) {
-                      if (key === "time" || key === "volume") openMetric(key)
+                      if (key === "time" || key === "volume" || key === "rings" || key === "sets")
+                        openMetric(key === "time" || key === "volume" ? key : "week", date)
                       else go("progress")
                     }
                   }}

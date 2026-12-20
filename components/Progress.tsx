@@ -1,3 +1,4 @@
+import { weekStats } from "@/lib/week"
 import { useState } from "react"
 import { CalendarDays, Check, ChevronLeft, ChevronRight, LockKeyhole, Plus, Trophy } from "lucide-react"
 import { exercise } from "@/lib/catalog"
@@ -538,6 +539,8 @@ const keys = Object.keys(fields) as Field[]
 const unit = (k: Field) => (k === "weight" ? "кг" : k === "bodyFat" ? "%" : "см")
 
 export function Progress({
+  weekDate,
+  plans,
   metric,
   data,
   today,
@@ -547,11 +550,13 @@ export function Progress({
   report,
   measure,
 }: Pick<HomeProps, "data" | "today" | "configured" | "go" | "start" | "report"> & {
-  metric?: "time" | "volume"
+  metric?: "time" | "volume" | "week"
+  weekDate?: string
+  plans: Plan[]
   measure: (m: Measurement) => void
 }) {
   const { history, measurements } = data
-  const [period, range] = useState(metric ? 7 : 30)
+  const [period, range] = useState(weekDate ? -1 : 30)
   const [prPeriod, setPrPeriod] = useState(0)
   const [search, find] = useState("")
   const [drillKey, setDrillKey] = useState("")
@@ -566,11 +571,38 @@ export function Progress({
     open(date)
   }
 
+  const stats = weekStats(data, weekDate ?? today, today, plans, configured)
+  const overview = (
+    <section className="panel content weekDetail">
+      <div className="between wrap">
+        <b>За неделю</b>
+        <small>
+          {dateLabel(stats.days[0])} — {dateLabel(stats.days[6])}
+        </small>
+      </div>
+      <Numbers
+        values={[
+          ["По плану", stats.planned ? stats.completed + "/" + stats.planned : "—"],
+          ["Всего занятий", stats.sessions.length],
+          ["Свободных", stats.free],
+          ["Калибровок", stats.calibrations],
+          ["Рабочих подходов", stats.work],
+          ["Активное время", clock(stats.sums.ms)],
+        ]}
+      />
+      {stats.target ? (
+        <small>
+          Рабочие подходы по плану · {stats.sets} из {stats.target}
+        </small>
+      ) : null}
+    </section>
+  )
   // Empty state: one focused action instead of a wall of zeros
-  if (history.length === 0) {
+  if (history.length === 0 && !measurements.length) {
     return (
       <div className="stack">
         <h1>Прогресс</h1>
+        {overview}
         <section className="panel content empty" style={{ paddingBlock: 40 }}>
           <CalendarDays size={28} />
           <h2>История пока пуста</h2>
@@ -609,10 +641,18 @@ export function Progress({
     )
   }
 
-  const fromDate = period ? add(today, 1 - period) : history.at(-1)!.date
-  const intervalLabel = dateLabel(fromDate) + " — " + dateLabel(today)
+  const fromDate =
+    period === -1
+      ? stats.days[0]
+      : period
+        ? add(today, 1 - period)
+        : (history.at(-1)?.date ?? measurements.at(-1)?.date ?? today)
+  const intervalLabel = dateLabel(fromDate) + " — " + dateLabel(period === -1 ? stats.days[6] : today)
 
-  const recent = history.filter((w) => w.date <= today && (!period || w.date >= fromDate))
+  const recent =
+    period === -1
+      ? stats.sessions
+      : history.filter((w) => w.date <= today && (!period || w.date >= fromDate))
   const aggregate = totals(recent)
   const matches = recent.filter((w) =>
     [w.title, dateLabel(w.date), ...w.items.map((m) => exercise(m.id).name)]
@@ -718,16 +758,23 @@ export function Progress({
           <span
             className="selection"
             aria-hidden="true"
-            style={{ transform: "translateX(" + [7, 30, 0].indexOf(period) * 100 + "%)" }}
+            style={{
+              transform: "translateX(" + [weekDate ? -1 : 7, 30, 0].indexOf(period) * 100 + "%)",
+            }}
           />
           {[7, 30, 0].map((n) => (
-            <button key={n} aria-pressed={n === period} onClick={() => range(n)}>
-              {n ? n + " дней" : "Всё время"}
+            <button
+              key={n}
+              aria-pressed={n === period || (period === -1 && n === 7)}
+              onClick={() => range(n === 7 && weekDate ? -1 : n)}
+            >
+              {n === 7 && weekDate ? "Неделя" : n ? n + " дней" : "Всё время"}
             </button>
           ))}
         </div>
       </div>
 
+      {overview}
       <div className="twocol insights">
         <section className="panel content stack trend" aria-label="Динамика нагрузки">
           <select aria-label="Показатель" value={mode} onChange={(e) => choose(e.target.value)}>

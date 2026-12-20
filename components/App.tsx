@@ -190,7 +190,10 @@ function Session({
   const [editorError, templateWarning] = useState("")
   const [editor, editTemplate] = useState<Template>()
   const [launch, countdown] = useState<{ plan?: Plan; light: boolean }>()
-  const [metric, showMetric] = useState<"time" | "volume">()
+  const [metric, showMetric] = useState<"time" | "volume" | "week">()
+  const [selectedDay, selectDay] = useState<string>()
+  const [weekDate, setWeekDate] = useState<string>()
+  const previous = useRef<Screen>("home")
   const positions = useRef<Partial<Record<Screen, number>>>({})
   const header = useRef<HTMLElement>(null)
   const [friends, enableFriends] = useState(false)
@@ -267,7 +270,11 @@ function Session({
       window.scrollTo(0, 0)
       return
     }
-    if (s !== "progress") showMetric(undefined)
+    if (s !== "progress" && s !== "report") {
+      showMetric(undefined)
+      setWeekDate(undefined)
+    }
+    if (!["report", "active", "setup", "auth"].includes(screen)) previous.current = screen
     positions.current[screen] = window.scrollY
     if (s === "setup") {
       const existing = readSetupDraft(id)
@@ -595,7 +602,11 @@ function Session({
     units,
     templateFor,
     editTemplate,
-    openMetric: (value: "volume" | "time") => {
+    selectedDay: selectedDay ?? today,
+    selectDay,
+    openMetric: (value: "volume" | "time" | "week", date: string) => {
+      setWeekDate(date)
+      positions.current.progress = 0
       showMetric(value)
       go("progress")
     },
@@ -668,7 +679,13 @@ function Session({
                 <button
                   className="circle"
                   onClick={() => {
-                    go(view === "report" ? origin : view === "plan" ? "workouts" : "home")
+                    go(
+                      view === "report"
+                        ? origin
+                        : previous.current === view
+                          ? "home"
+                          : previous.current,
+                    )
                   }}
                   aria-label="IRONIX — на главную"
                 >
@@ -796,6 +813,7 @@ function Session({
             {view === "progress" && (
               <Progress
                 metric={metric}
+                weekDate={weekDate}
                 {...props}
                 measure={(m) =>
                   patch({
