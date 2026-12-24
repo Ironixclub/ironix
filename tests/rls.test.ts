@@ -4,14 +4,16 @@ import { PGlite } from "@electric-sql/pglite"
 import { readFile } from "node:fs/promises"
 import { POST } from "../app/api/sync/route"
 import { GET as COACH_GET, POST as COACH_POST } from "../app/api/coach/route"
+import { GET as AUTH_ME_GET } from "../app/api/auth/me/route"
 
-test("sync and coach routes refuse anonymous requests", async () => {
+test("sync, coach, and auth/me routes refuse anonymous requests", async () => {
   assert.equal((await POST(new Request("http://localhost/api/sync", { method: "POST" }))).status, 401)
   assert.equal((await COACH_GET(new Request("http://localhost/api/coach", { method: "GET" }))).status, 401)
   assert.equal((await COACH_POST(new Request("http://localhost/api/coach", { method: "POST" }))).status, 401)
+  assert.equal((await AUTH_ME_GET(new Request("http://localhost/api/auth/me", { method: "GET" }))).status, 401)
 })
 
-test("migrations 001..007 enforce RLS, privacy scrubbing, AI cycles, measurement revisions, and delete_my_data", async () => {
+test("migrations 001..008 enforce RLS, username uniqueness, privacy scrubbing, AI cycles, measurement revisions, and delete_my_data", async () => {
   const db = new PGlite()
   const a = "00000000-0000-4000-8000-000000000001"
   const b = "00000000-0000-4000-8000-000000000002"
@@ -34,6 +36,7 @@ test("migrations 001..007 enforce RLS, privacy scrubbing, AI cycles, measurement
       "005_core_backend.sql",
       "006_social_privacy_and_account.sql",
       "007_ai_coach_cycles.sql",
+      "008_username_auth.sql",
     ]) {
       await db.exec(await readFile(`supabase/migrations/${file}`, "utf-8"))
     }
@@ -66,6 +69,8 @@ test("migrations 001..007 enforce RLS, privacy scrubbing, AI cycles, measurement
       "training_cycles",
       "cycle_reports",
       "ai_usage_ledger",
+      "user_identities",
+      "auth_rate_limits",
     ]) {
       await assert.rejects(db.query(`select * from public.${tbl}`), /permission denied/)
     }
@@ -173,6 +178,30 @@ test("migrations 001..007 enforce RLS, privacy scrubbing, AI cycles, measurement
        values ('generate_initial_plan', 'idem-a-1', 'ok', 'deepseek-flash', 1200, 1400, 0.0011)`,
     )
 
+    // Server role seeds user_identities for A; verify case-insensitive uniqueness & authenticated cannot mutate
+    await db.exec("reset role")
+    await db.query(
+      `insert into public.user_identities(user_id, username, username_normalized, auth_email)
+       values ($1, 'Alice_Fit', 'alice_fit', 'u.0001@u.ironix.club')`,
+      [a],
+    )
+    await assert.rejects(
+      db.query(
+        `insert into public.user_identities(user_id, username, username_normalized, auth_email)
+         values ($1, 'ALICE_FIT', 'alice_fit', 'u.0002@u.ironix.club')`,
+        [b],
+      ),
+      /duplicate key|unique/,
+    )
+    await db.exec("set role authenticated")
+    await db.exec(`set request.jwt.claim.sub = '${a}'`)
+    assert.equal((await db.query("select * from public.user_identities")).rows.length, 1)
+    await assert.rejects(
+      db.query("insert into public.user_identities(user_id, username, username_normalized, auth_email) values ($1, 'hack', 'hack', 'u.9@u.ironix.club')", [a]),
+      /permission denied/,
+    )
+    await assert.rejects(db.query("select * from public.auth_rate_limits"), /permission denied/)
+
     // 3. User B cannot see or modify ANY of User A's rows
     await db.exec(`set request.jwt.claim.sub = '${b}'`)
     for (const tbl of [
@@ -197,6 +226,7 @@ test("migrations 001..007 enforce RLS, privacy scrubbing, AI cycles, measurement
       "training_cycles",
       "cycle_reports",
       "ai_usage_ledger",
+      "user_identities",
     ]) {
       assert.equal((await db.query(`select * from public.${tbl}`)).rows.length, 0, `${tbl} leaked to B`)
     }

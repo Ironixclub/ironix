@@ -1,4 +1,5 @@
 import { authenticateRequest, noStoreHeaders } from "@/lib/server-supabase"
+import { isTechnicalAuthEmail } from "@/lib/username"
 
 export async function GET(req: Request) {
   const auth = await authenticateRequest(req)
@@ -29,6 +30,7 @@ export async function GET(req: Request) {
     trainingCycles,
     cycleReports,
     aiUsageLedger,
+    identity,
   ] = await Promise.all([
     api.from("user_profiles").select("*").eq("user_id", user.id).maybeSingle(),
     api.from("user_stations").select("*").eq("user_id", user.id),
@@ -53,13 +55,18 @@ export async function GET(req: Request) {
     api.from("training_cycles").select("*").eq("user_id", user.id).order("cycle_number"),
     api.from("cycle_reports").select("*").eq("user_id", user.id).order("report_date"),
     api.from("ai_usage_ledger").select("id,action,status,model,prompt_tokens,completion_tokens,cached_tokens,estimated_cost_usd,latency_ms,created_at").eq("user_id", user.id).order("created_at"),
+    api.from("user_identities").select("username,has_verified_email,recovery_email,created_at").eq("user_id", user.id).maybeSingle(),
   ])
+
+  const publicEmail = user.email && !isTechnicalAuthEmail(user.email) ? user.email : null
 
   const payload = {
     exportedAt: new Date().toISOString(),
     schemaVersion: 2,
     accountId: user.id,
-    email: user.email ?? null,
+    username: identity.data?.username ?? (user.user_metadata?.username as string | undefined) ?? null,
+    email: publicEmail,
+    hasVerifiedEmail: Boolean(identity.data?.has_verified_email || publicEmail),
     profile: profile.data,
     stations: stations.data ?? [],
     templates: templates.data ?? [],

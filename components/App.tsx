@@ -63,6 +63,7 @@ import {
   total,
 } from "@/lib/training"
 import { clubEnabled } from "@/lib/club"
+import { isTechnicalAuthEmail } from "@/lib/username"
 import { Home, Plans, type Screen } from "./Home"
 import { Nutrition } from "./Nutrition"
 import { upsertMeal } from "@/lib/nutrition"
@@ -83,7 +84,14 @@ import {
   resolveTemplate,
 } from "./Workouts"
 
-type Identity = { id: string; email: string }
+type Identity = {
+  id: string
+  email: string
+  username?: string | null
+  hasVerifiedEmail?: boolean
+  recoveryEmail?: string | null
+  pendingEmail?: string | null
+}
 type BootState =
   | { kind: "booting" }
   | { kind: "auth"; mode: "signin" | "signup"; notice: string }
@@ -153,12 +161,24 @@ export function App({ account = false }: { account?: boolean }) {
     const { data } = cloud.auth.onAuthStateChange((event, session) => {
       if (!active) return
       if (session) {
+        const rawEmail = session.user.email ?? ""
+        const realEmail = isTechnicalAuthEmail(rawEmail) ? "" : rawEmail
+        const metaUsername =
+          typeof session.user.user_metadata?.username === "string"
+            ? session.user.user_metadata.username
+            : null
         setBoot({
           kind: "session",
-          user: { id: session.user.id, email: session.user.email ?? "" },
+          user: {
+            id: session.user.id,
+            email: realEmail,
+            username: metaUsername,
+            hasVerifiedEmail: Boolean(realEmail && session.user.email_confirmed_at),
+            recoveryEmail: realEmail || null,
+          },
         })
       } else if (event === "SIGNED_OUT") {
-        setBoot({ kind: "auth", mode: "signup", notice: "" })
+        setBoot({ kind: "auth", mode: "signin", notice: "" })
       } else {
         resolveUnauthenticated()
       }
@@ -197,13 +217,13 @@ export function App({ account = false }: { account?: boolean }) {
       key={boot.user.id}
       user={boot.user}
       account={account}
-      onResetToAuth={() => setBoot({ kind: "auth", mode: "signup", notice: "" })}
+      onResetToAuth={() => setBoot({ kind: "auth", mode: "signin", notice: "" })}
     />
   )
 }
 
 function Session({
-  user: { id, email },
+  user: { id, email, username: initialUsername, hasVerifiedEmail: initialVerified, recoveryEmail: initialRecovery },
   account,
   onResetToAuth,
 }: {
@@ -212,6 +232,17 @@ function Session({
   onResetToAuth: () => void
 }) {
   const guest = id === "guest"
+  const [accountMeta, setAccountMeta] = useState<{
+    username: string | null
+    hasVerifiedEmail: boolean
+    recoveryEmail: string | null
+    pendingEmail: string | null
+  }>({
+    username: initialUsername ?? null,
+    hasVerifiedEmail: Boolean(initialVerified),
+    recoveryEmail: initialRecovery ?? null,
+    pendingEmail: null,
+  })
   const [today, day] = useState(() => iso())
   const [store, render] = useState<Store>(() => {
     const loaded = read(id, today)
@@ -253,6 +284,36 @@ function Session({
   const positions = useRef<Partial<Record<Screen, number>>>({})
   const header = useRef<HTMLElement>(null)
   const [friends, enableFriends] = useState(false)
+
+  useEffect(() => {
+    const service = cloud
+    if (!service || guest) return
+    const controller = new AbortController()
+    void service.auth
+      .getSession()
+      .then(async ({ data }) => {
+        if (!data.session || controller.signal.aborted) return
+        const res = await fetch("/api/auth/me", {
+          headers: { Authorization: "Bearer " + data.session.access_token },
+          signal: controller.signal,
+        })
+        if (!res.ok || controller.signal.aborted) return
+        const body = (await res.json()) as {
+          username?: string | null
+          hasVerifiedEmail?: boolean
+          recoveryEmail?: string | null
+          pendingEmail?: string | null
+        }
+        setAccountMeta({
+          username: body.username ?? initialUsername ?? null,
+          hasVerifiedEmail: Boolean(body.hasVerifiedEmail),
+          recoveryEmail: body.recoveryEmail ?? null,
+          pendingEmail: body.pendingEmail ?? null,
+        })
+      })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [guest, id, initialUsername])
 
   useEffect(() => {
     const service = cloud
@@ -725,13 +786,39 @@ function Session({
   }
 
   async function logout() {
-    if (!cloud) {
+    setProfileOverlay(false)
+    if (!cloud || guest) {
       clearDeviceCache(id)
       onResetToAuth()
       return
     }
+    // Flush any pending edits before clearing local cache (bounded so offline logout never hangs)
+    if (hasPendingChanges(current.current)) {
+      await Promise.race([
+        syncRunner.current?.().catch(() => {}),
+        new Promise((resolve) => setTimeout(resolve, 2500)),
+      ])
+    }
     const { error } = await cloud.auth.signOut({ scope: "local" })
-    if (error) warn("Не удалось завершить сеанс. Повторите позже.")
+    if (error) {
+      warn("Не удалось завершить сеанс. Повторите позже.")
+      return
+    }
+    clearDeviceCache(id)
+    onResetToAuth()
+  }
+
+  async function handleAddRecoveryEmail(newEmail: string): Promise<string | null> {
+    if (!cloud || guest) return "Недоступно в локальном режиме."
+    const { error } = await cloud.auth.updateUser(
+      { email: newEmail },
+      { emailRedirectTo: location.origin + "/account" },
+    )
+    if (error) {
+      return "Не удалось привязать email. Проверьте адрес или попробуйте позже."
+    }
+    setAccountMeta((prev) => ({ ...prev, pendingEmail: newEmail }))
+    return null
   }
 
   async function handleExport() {
@@ -1338,6 +1425,12 @@ function Session({
           <ProfilePage
             data={data}
             email={email}
+            username={accountMeta.username}
+            isAuthenticated={!guest}
+            hasVerifiedEmail={accountMeta.hasVerifiedEmail}
+            recoveryEmail={accountMeta.recoveryEmail}
+            pendingEmail={accountMeta.pendingEmail}
+            onAddRecoveryEmail={handleAddRecoveryEmail}
             go={(target) => {
               setProfileOverlay(false)
               if (view === "setup" && target !== "setup") {

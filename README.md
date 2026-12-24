@@ -58,11 +58,11 @@ BASE_URL=http://127.0.0.1:3031 node tests/cloud.mjs
 
 Подробный чек-лист и порядок миграций без сброса базы описаны в [docs/HANDOFF.md](docs/HANDOFF.md).
 
-- Порядок SQL-миграций на чистой базе: `001_ironix.sql` → `002_club_connections.sql` → `003_meals.sql` → `004_club_privacy.sql` → `005_core_backend.sql` → `006_social_privacy_and_account.sql` → `007_ai_coach_cycles.sql`.
+- Порядок SQL-миграций на чистой базе: `001_ironix.sql` → `002_club_connections.sql` → `003_meals.sql` → `004_club_privacy.sql` → `005_core_backend.sql` → `006_social_privacy_and_account.sql` → `007_ai_coach_cycles.sql` → `008_username_auth.sql`.
 - Публичные переменные (только названия, без значений в Git): `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`.
 - Флаг раздела «Друзья / Клуб» (по умолчанию включён при настроенном Supabase; задайте `0`, чтобы скрыть): `NEXT_PUBLIC_CLUB_ENABLED`.
 - Серверные переменные (никогда не добавлять префикс `NEXT_PUBLIC_`):
-  - `SUPABASE_SECRET_KEY` — только для полного удаления строки в `auth.users` при `DELETE /api/account`.
+  - `SUPABASE_SECRET_KEY` — серверный ключ Supabase для регистрации/входа по `username + пароль` (`/api/auth/register`, `/api/auth/login` через `auth.admin.createUser` без отправки писем) и полного удаления строки в `auth.users` при `DELETE /api/account`.
   - `DEEPSEEK_API_KEY` — серверный ключ API DeepSeek для месячного AI-тренера (`/api/coach`). Без ключа или при ошибке работает безопасный базовый алгоритм IRONIX.
   - `DEEPSEEK_MODEL` — выбор модели через конфигурацию (по умолчанию `deepseek-flash`; можно переключить на `deepseek-v4-pro` или совместимый алиас).
   - `DEEPSEEK_MAX_COST_USD` (по умолчанию `1.50`) и `DEEPSEEK_MAX_REQUESTS_PER_USER_DAY` (по умолчанию `5`) — жёсткие серверные лимиты расходов и частоты вызовов.

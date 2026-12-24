@@ -2,6 +2,25 @@
 
 [Продуктовые решения](PRODUCT-DECISIONS.md) · [Модели и приватность](MODELS.md) · [Иллюстрации](ART.md)
 
+## Регистрация и вход по `username + пароль` (24 декабря 2026)
+
+- **Миграция `008_username_auth.sql` применена в живой базе `fecygcxywdflnvwmlcbs`:**
+  - `public.user_identities`: однозначная связь `user_id` (`auth.users.id`) ↔ `username` + `username_normalized` (`UNIQUE`, регистронезависимая уникальность на уровне БД) + `auth_email` (`u.<uuid>@u.ironix.club` либо подтверждённый email позже) + `has_verified_email` / `recovery_email`. RLS: `anon` — 0 прав, `authenticated` — только `SELECT` своей строки.
+  - `public.user_profiles`: добавлены `username`, `username_normalized` с уникальным частичным индексом `user_profiles_username_normalized_uniq`.
+  - `public.auth_rate_limits`: серверная таблица с SHA-256 хэшами ключей защиты от перебора (RLS включён, 0 клиентских прав, доступ только у серверного ключа).
+- **Серверный адаптер и API (`Cache-Control: private, no-store`, без логирования паролей/токенов):**
+  - `lib/username.ts`: единые правила валидации `username` (`3–24` символа, `a-z0-9._-`, без двойных точек и зарезервированных имён) и пароля (`≥8` символов + подтверждение).
+  - `lib/auth-server.ts`, `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`: серверный `auth.admin.createUser({ email: u.<uuid>@u.ironix.club, password, email_confirm: true })` (без отправки писем и без глобального отключения подтверждения email), откат `deleteUser` при гонке уникальности, реальный вход через `signInWithPassword` на публичном клиенте, единый ответ `401` на неверный логин/пароль, запрет прямого входа по техническому `@u.ironix.club`, гибридный rate-limit (`429` + `Retry-After`), обратная совместимость входа для старых email-аккаунтов.
+- **Клиент (`components/Account.tsx`, `components/App.tsx`):**
+  - Экран `Auth`: `Username` + `Пароль` + `Подтвердите пароль` (регистрация) / `Username` + `Пароль` (вход), явное предупреждение, что без подтверждённого email восстановление забытого пароля недоступно.
+  - Профиль: отображение `@username`, блок «Восстановление пароля» с возможностью добавить и подтвердить email позже (`cloud.auth.updateUser({ email })`).
+  - `logout()`: сбрасывает отложенную синхронизацию, вызывает `signOut({ scope: "local" })`, очищает кэш устройства (`clearDeviceCache`) и мгновенно скрывает данные предыдущего аккаунта.
+- **Статус живой проверки:**
+  - `npm run check`, `npm run lint`, `npm test` (89/89, включая `tests/auth-username.test.ts` и PGlite RLS `001`–`008`), `npm run build` и визуальное превью формы пройдены.
+  - **Ожидает серверный ключ для живого E2E:** в локальном `.env.local` пока отсутствует `SUPABASE_SECRET_KEY`, а в текущей команде Vercel CLI (`cernaloid-4490s-projects`) отсутствует проект `ironix` (`www.ironix.club`). После добавления `SUPABASE_SECRET_KEY` локально и в Vercel запускается `tests/username-auth-live-e2e.mjs` (2 новых тестовых аккаунта, полный цикл и автоудаление только тестовых аккаунтов).
+
+---
+
 ## Персональный AI-тренер на DeepSeek и месячные циклы (24 декабря 2026)
 
 - **Миграция `007_ai_coach_cycles.sql` применена в живой базе `fecygcxywdflnvwmlcbs`:**
