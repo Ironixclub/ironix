@@ -681,12 +681,21 @@ export function fatiguePreview(data: Data, today: string, plan?: Plan) {
     : "Рабочих подходов сегодня — " + after + " вместо " + before + "."
 }
 
-export function createWorkout(data: Data, today: string, plan?: Plan, light = false): Workout {
+export const STALE_WORKOUT_MS = 30 * 60 * 1000
+
+export function createWorkout(
+  data: Data,
+  today: string,
+  plan?: Plan,
+  light = false,
+  plannedMinutes?: number,
+): Workout {
   const id =
     crypto.randomUUID?.() ??
     Array.from(crypto.getRandomValues(new Uint8Array(16)), (v) => v.toString(16).padStart(2, "0")).join(
       "",
     )
+  const now = Date.now()
   return {
     id,
     date: today,
@@ -695,7 +704,9 @@ export function createWorkout(data: Data, today: string, plan?: Plan, light = fa
     light: light || undefined,
     planned: !plan?.unscheduled && !plan?.calibration && plan?.date === today ? today : undefined,
     title: plan?.title ?? "Свободная тренировка",
-    started: Date.now(),
+    started: now,
+    lastActiveAt: now,
+    plannedMinutes: plannedMinutes ?? plan?.minutes ?? data.settings?.profile.minutes ?? 60,
     restEnd: 0,
     items: sessionItems(data, today, plan, light),
   }
@@ -704,6 +715,29 @@ export function createWorkout(data: Data, today: string, plan?: Plan, light = fa
 export function elapsedWorkoutMs(w: Workout, now = Date.now()): number {
   const end = w.end ?? w.pausedAt ?? now
   return Math.max(0, end - w.started - (w.pausedMs ?? 0))
+}
+
+export function remainingWorkoutMs(w: Workout, now = Date.now()): number {
+  const planned = (w.plannedMinutes ?? 60) * 60000
+  return planned - elapsedWorkoutMs(w, now)
+}
+
+export function autoPauseStaleDraft(
+  w: Workout,
+  today: string,
+  now = Date.now(),
+  thresholdMs = STALE_WORKOUT_MS,
+): Workout {
+  if (w.end !== undefined || w.pausedAt !== undefined) return w
+  const anchor = w.lastActiveAt ?? w.started
+  if (w.date === today && now - anchor < thresholdMs) return w
+  const pauseAt = Math.max(w.started, Math.min(now, anchor))
+  return {
+    ...pauseWorkout(w, pauseAt),
+    restEnd: 0,
+    restPausedMs: undefined,
+    autoPaused: true,
+  }
 }
 
 // Store the next set's start on the active workout clock, excluding paused time.
@@ -721,6 +755,7 @@ export function pauseWorkout(w: Workout, at = Date.now()): Workout {
   return {
     ...w,
     pausedAt: at,
+    lastActiveAt: at,
     restEnd: 0,
     ...(restPausedMs ? { restPausedMs } : {}),
   }
@@ -732,6 +767,8 @@ export function resumeWorkout(w: Workout, at = Date.now()): Workout {
   return {
     ...w,
     pausedAt: undefined,
+    autoPaused: undefined,
+    lastActiveAt: at,
     pausedMs,
     restEnd: w.restPausedMs ? at + w.restPausedMs : w.restEnd,
     restPausedMs: undefined,

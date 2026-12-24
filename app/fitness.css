@@ -26,11 +26,21 @@ small {
 }
 .secondary,
 .outline {
-  background: var(--ix-raised);
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #ffffff;
 }
-.link,
-.secondary {
-  color: var(--ix-accent);
+.secondary:hover:not(:disabled),
+.outline:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.34);
+}
+.link {
+  color: rgba(255, 255, 255, 0.78);
+}
+.link:hover:not(:disabled) {
+  color: #ffffff;
+  opacity: 1;
 }
 .secondary {
   min-height: 48px;
@@ -45,13 +55,18 @@ small {
   padding: 16px;
 }
 .panel .option,
-.sheet :is(.chip, .option, .outline) {
+.sheet :is(.chip, .option) {
   background: var(--ix-raised);
+}
+.sheet .outline {
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.22);
 }
 :is(.chip, .option):is(.on, [aria-pressed="true"]),
 .option.on b {
-  background: var(--ix-highlight);
-  color: var(--ix-accent);
+  background: rgba(255, 255, 255, 0.13);
+  border-color: rgba(255, 255, 255, 0.42);
+  color: #ffffff;
 }
 .avatar,
 .account,
@@ -65,8 +80,8 @@ small {
 }
 .circle,
 .avatar {
-  background: #28282a;
-  color: white;
+  background: #17171a;
+  color: #ffffff;
   font-size: 1.125rem;
   font-weight: 650;
 }
@@ -77,15 +92,26 @@ small {
   stroke-width: 2.35;
 }
 .circle:hover:not(:disabled) {
-  background: #37373a;
+  background: #222226;
 }
 .circle.launch,
 .circle.launch:hover:not(:disabled) {
-  background: var(--ix-accent);
-  color: black;
+  background: var(--ix-metal);
+  color: #141310;
 }
-.launch svg {
-  stroke-width: 2.8;
+.circle.launchSoft {
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  color: #ffffff;
+  box-shadow: none;
+}
+.circle.launchSoft:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.44);
+}
+.launch svg,
+.launchSoft svg {
+  stroke-width: 2.4;
 }
 .appHeader {
   position: sticky;
@@ -124,14 +150,15 @@ small {
   margin-left: auto;
 }
 .chain {
-  font-weight: 700;
-  color: var(--ix-accent);
+  font-weight: 650;
+  color: #ffffff;
   gap: 4px;
   min-width: 44px;
 }
 .chain svg {
-  width: 21px;
-  height: 21px;
+  width: 20px;
+  height: 20px;
+  color: rgba(255, 255, 255, 0.78);
 }
 .shell {
   max-width: 1024px;
@@ -208,7 +235,7 @@ main.shell {
   stroke-width: 2.35;
 }
 .bottomNav .chosen {
-  color: var(--ix-accent);
+  color: #ffffff;
 }
 .lens {
   position: absolute;
@@ -288,13 +315,13 @@ dialog::backdrop {
 .sheet > .between:first-child > .circle {
   grid-column: 1;
   grid-row: 1;
-  background: #38383b;
+  background: #1b1b1f;
 }
 .sheet input,
 .sheet select,
 .sheet textarea {
-  background: #303033;
-  border: 0;
+  background: #17171a;
+  border: 1px solid var(--edge);
 }
 @keyframes sheetUp {
   from {
@@ -347,15 +374,18 @@ dialog::backdrop {
 .sheet .panel {
   background: var(--ix-raised);
 }
-.sheet .panel .secondary,
+.sheet .panel .secondary {
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
 .sheet .panel .option {
-  background: #3a3a3c;
+  background: #1f1f24;
 }
 .periods .selection {
   position: absolute;
   left: 0;
   inset-block: 4px;
-  background: var(--ix-raised);
+  background: rgba(255, 255, 255, 0.12);
   border-radius: 14px;
   transition: transform 0.28s ease;
 }
@@ -363,7 +393,7 @@ dialog::backdrop {
   position: relative;
 }
 .periods button[aria-pressed="true"] {
-  color: var(--ix-accent);
+  color: #ffffff;
 }
 /* Summary and training */
 .summary,
@@ -431,29 +461,29 @@ dialog::backdrop {
 }
 .weekPicker button[aria-current] b,
 .monthPick [aria-current] {
-  color: var(--ix-accent);
-  box-shadow: inset 0 0 0 2px var(--ix-accent);
+  color: #ffffff;
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.55);
 }
 .weekPicker button[aria-pressed="true"] b,
 .monthPick [aria-pressed="true"] {
-  color: black;
-  background: var(--ix-accent);
+  color: #000000;
+  background: #ffffff;
   border-radius: 50%;
 }
 .weekPicker [aria-current] {
-  color: var(--ix-accent);
+  color: #ffffff;
 }
 .weekPicker i {
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: var(--ix-accent);
+  background: rgba(255, 255, 255, 0.52);
 }
 .weekPicker svg {
   width: 14px;
   height: 14px;
-  stroke-width: 4;
-  color: #00e5ec;
+  stroke-width: 3.5;
+  color: var(--ix-success);
 }
 .trainingCard {
   border-radius: 24px;
@@ -464,7 +494,7 @@ dialog::backdrop {
 .glyphs {
   display: flex;
   gap: 5px;
-  color: var(--ix-accent);
+  color: rgba(255, 255, 255, 0.78);
   align-items: center;
   flex: none;
 }
@@ -473,9 +503,13 @@ dialog::backdrop {
   width: 46px;
   height: 46px;
 }
-.trainingCard .circle:not(.launch),
-.trainingCard .secondary {
+.trainingCard .circle:not(.launch):not(.launchSoft) {
   background: var(--ix-raised);
+}
+.trainingCard .secondary {
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #ffffff;
 }
 .trainingCard strong {
   font-weight: 650;
@@ -483,12 +517,12 @@ dialog::backdrop {
   font-size: 1.4375rem;
 }
 .trainingCard small {
-  color: var(--ti);
+  color: var(--muted);
 }
 .trainingCard > svg {
-  color: var(--ix-accent);
-  width: 40px;
-  height: 40px;
+  color: rgba(255, 255, 255, 0.8);
+  width: 36px;
+  height: 36px;
 }
 .trainingCard .primary {
   width: 100%;
@@ -507,16 +541,28 @@ dialog::backdrop {
 }
 .cardPair button {
   border-radius: 15px;
-  font-weight: 650;
-  background: var(--ix-panel);
-  min-height: 48px;
-  font-size: 0.9375rem;
+  font-weight: 560;
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+  min-height: 46px;
+  font-size: 0.9rem;
   gap: 6px;
   overflow-wrap: anywhere;
 }
+.cardPair button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.34);
+}
 .trainingCard .cardPair button {
-  background: var(--ix-raised);
-  color: var(--ti);
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+}
+.cardPair button.danger,
+.secondary.danger,
+.outline.danger {
+  border-color: rgba(255, 145, 149, 0.38);
 }
 .workoutList .trainingCard {
   min-height: 202px;
@@ -628,11 +674,11 @@ dialog::backdrop {
   align-items: flex-start;
   gap: 4px;
   min-height: 110px;
-  color: var(--ix-accent);
+  color: #ffffff;
 }
 .stat small {
   font-size: 0.875rem;
-  color: white;
+  color: var(--muted);
   font-weight: 550;
 }
 .stat strong {
@@ -646,7 +692,7 @@ dialog::backdrop {
   font-size: 0.68em;
 }
 .volume {
-  color: var(--ti);
+  color: #ffffff;
 }
 .stat.time {
   color: var(--ix-graph);
@@ -830,7 +876,7 @@ dialog::backdrop {
   stroke-width: 8;
 }
 .counter circle + circle {
-  stroke: var(--ix-accent);
+  stroke: #ffffff;
   stroke-linecap: round;
   animation: run 3s linear forwards;
 }
@@ -885,9 +931,9 @@ main.shell.activeMain {
 }
 .setCard .cue {
   font-size: 1.0625rem;
-  color: var(--ix-accent);
+  color: #ffffff;
   letter-spacing: -0.02em;
-  font-weight: 700;
+  font-weight: 680;
   text-transform: none;
 }
 .inlineSteppers {
@@ -1056,26 +1102,26 @@ main.shell.activeMain {
 /* Form controls */
 input[type="checkbox"],
 progress {
-  accent-color: var(--ix-accent);
+  accent-color: #ffffff;
 }
 progress::-webkit-progress-value,
 input[type="range"]::-webkit-slider-thumb {
-  background: var(--ix-accent);
+  background: #ffffff;
 }
 .formatSwitch[aria-checked="true"] span,
 .weekStrip button[aria-pressed="true"],
 .switcher:not(.periods) button[aria-pressed="true"] {
-  background: var(--ix-accent);
-  color: #060800;
+  background: #ffffff;
+  color: #000000;
 }
 .geargrid button.picked {
-  background: var(--ix-highlight);
-  color: var(--ix-accent);
-  box-shadow: none;
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.42);
 }
 .geargrid button.picked svg {
-  background: var(--ix-accent);
-  color: black;
+  background: #ffffff;
+  color: #000000;
 }
 .setup input[autocomplete="given-name"] {
   background: var(--ix-raised);
@@ -1085,10 +1131,11 @@ input[type="range"]::-webkit-slider-thumb {
   background: var(--ix-raised);
 }
 .setup .option.on {
-  background: var(--ix-raised);
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.42);
 }
 .setup .option.on b {
-  color: var(--ix-accent);
+  color: #ffffff;
   background: none;
 }
 .coach .exerciseNav {
@@ -1122,7 +1169,7 @@ input[type="range"]::-webkit-slider-thumb {
 input:not([type="checkbox"]):not([type="range"]):focus-visible,
 textarea:focus-visible,
 select:focus-visible {
-  outline: 2px solid var(--ix-accent);
+  outline: 2px solid rgba(255, 255, 255, 0.85);
   outline-offset: 2px;
 }
 @media (max-height: 630px) {
@@ -1168,16 +1215,16 @@ select:focus-visible {
   }
 }
 
-/* Titanium Glass 2.0 */
+/* Titanium Glass 2.0 · Deep Black + Disciplined Titanium Accent */
 body {
-  background: radial-gradient(ellipse 80% 480px at 66% 0, #25252765, transparent), var(--ix-bg);
+  background: var(--ix-bg);
 }
 .appHeader,
 .simpleHeader {
   background: var(--ix-bg);
 }
 .appHeader.compact {
-  background: rgb(13 14 16/0.93);
+  background: rgba(0, 0, 0, 0.88);
 }
 .appHeader .logo,
 .simpleHeader .logo {
@@ -1188,7 +1235,7 @@ body {
   transform: none;
 }
 .avatar,
-.circle:not(.launch),
+.circle:not(.launch):not(.launchSoft),
 .panel,
 .fitnessTile .tileFace,
 .trainingCard,
@@ -1203,10 +1250,11 @@ dialog {
 .primary,
 .circle.launch {
   background: var(--ix-metal);
-  color: #171613;
+  color: #141310;
+  border: none;
   box-shadow:
-    inset 0 1px 1px #fff8,
-    0 4px 14px #0003;
+    inset 0 1px 1px rgba(255, 255, 255, 0.55),
+    0 4px 16px rgba(0, 0, 0, 0.55);
   letter-spacing: -0.02em;
 }
 .primary,
@@ -1216,50 +1264,51 @@ dialog {
   border-radius: 16px;
 }
 .primary:disabled {
-  color: #d0ccca;
-  background: #38383a;
+  color: rgba(255, 255, 255, 0.45);
+  background: #1d1d20;
+  box-shadow: none;
   opacity: 1;
 }
 button:focus-visible,
 input:focus-visible,
 summary:focus-visible,
 select:focus-visible {
-  outline: 2px solid var(--ti);
+  outline: 2px solid rgba(255, 255, 255, 0.85);
   outline-offset: 2px;
 }
 .glass {
   background: var(--ix-glass);
-  border: 1px solid #ffffff29;
-  box-shadow:
-    inset 0 1px 1px #ffffff1f,
-    0 10px 30px #0007;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.78);
+  -webkit-backdrop-filter: blur(22px);
   backdrop-filter: blur(22px);
 }
 .bottomNav,
 .miniPlayer {
-  width: min(calc(100% - 16px), 490px);
-  border-radius: 26px;
+  width: min(calc(100% - 40px), 316px);
+  border-radius: 30px;
 }
 .bottomNav button {
   min-width: 0;
-  color: var(--muted);
-  font-weight: 530;
-  font-size: clamp(9px, 2.68vw, 12px);
+  color: #8a8a91;
+  font-weight: 540;
+  font-size: clamp(10px, 2.7vw, 12px);
   padding: 0;
 }
 .bottomNav button svg {
-  width: 22px;
-  height: 22px;
-  stroke-width: 1.8;
+  width: 21px;
+  height: 21px;
+  stroke-width: 1.85;
 }
 .bottomNav .chosen {
-  color: #171613;
+  color: #ffffff;
 }
 .bottomNav .lens::before,
 .bottomNav.tracking .lens::before {
-  background: var(--ix-metal);
-  border-radius: 21px;
-  inset: 0 2px;
+  background: rgba(255, 255, 255, 0.12);
+  box-shadow: none;
+  border-radius: 24px;
+  inset: 2px 4px;
 }
 .miniPlayer {
   padding-inline: 16px;
@@ -1267,12 +1316,12 @@ select:focus-visible {
 }
 .miniPlayer small {
   white-space: nowrap;
-  color: var(--ti);
+  color: var(--muted);
 }
 .summaryStart,
 .tileColumn,
 .workoutList {
-  gap: 16px;
+  gap: 14px;
 }
 .greeting button,
 .nextMoves .link,
@@ -1288,28 +1337,19 @@ select:focus-visible {
 }
 .summaryStart .trainingCard {
   background:
-    linear-gradient(155deg, #ffffff0c, transparent 42%),
-    radial-gradient(ellipse 72% 84% at 93% -28%, #f7e5c359, transparent),
-    linear-gradient(116deg, #29292b, #1a1b1e 64%, #201f20);
-  border-color: #ede3d143;
+    linear-gradient(180deg, rgba(255, 255, 255, 0.03), transparent 46%),
+    var(--ix-panel);
+  border-color: rgba(255, 255, 255, 0.14);
   box-shadow:
-    inset 0 1px #fff2,
-    inset 0 -1px #ffffff05,
-    0 16px 34px #0003;
-  padding: clamp(18px, 4.3vw, 32px);
-  gap: 15px;
+    inset 0 1px rgba(255, 255, 255, 0.06),
+    0 12px 28px rgba(0, 0, 0, 0.6);
+  padding: clamp(18px, 4.3vw, 28px);
+  gap: 14px;
   position: relative;
   isolation: isolate;
 }
 .summaryStart .trainingCard:before {
-  content: "";
-  position: absolute;
-  pointer-events: none;
-  inset: 0;
-  z-index: -1;
-  opacity: 0.22;
-  border-radius: inherit;
-  background: repeating-linear-gradient(95deg, #ffffff0c 0 1px, transparent 1px 4px);
+  display: none;
 }
 .trainingCard strong {
   font-weight: 615;
@@ -1317,18 +1357,18 @@ select:focus-visible {
   font-size: clamp(22px, 5vw, 30px);
 }
 .summaryStart .trainingCard strong {
-  font-size: clamp(25px, 6.7vw, 38px);
+  font-size: clamp(24px, 6.4vw, 36px);
   text-wrap: balance;
 }
 .trainingCard small {
-  color: #c6c3bf;
-  line-height: 1.5;
+  color: var(--muted);
+  line-height: 1.48;
 }
 .trainingCard .eyebrow,
 .dayStamp {
-  color: var(--ti);
-  font-weight: 530;
-  font-size: 14px;
+  color: var(--muted);
+  font-weight: 540;
+  font-size: 13px;
 }
 .dayStamp {
   display: block;
@@ -1391,7 +1431,7 @@ select:focus-visible {
   border-radius: 5px;
 }
 .weekBrief progress::-webkit-progress-value {
-  background: var(--ix-metal);
+  background: #ffffff;
   border-radius: 5px;
 }
 .weekDetail {
@@ -1449,7 +1489,7 @@ select:focus-visible {
     background: transparent;
   }
   .appFrame:not(.focusMode) .appHeader.compact {
-    background: rgb(13 14 16/0.91);
+    background: rgba(0, 0, 0, 0.9);
   }
   .appHeader .logo {
     visibility: hidden;
@@ -1599,14 +1639,12 @@ select:focus-visible {
   border: 0;
 }
 .assignment {
-  border: 1px solid #f3e7ce40;
+  border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 24px;
-  background:
-    radial-gradient(ellipse 84% 77% at 80% -30%, #edd7b53b, transparent),
-    linear-gradient(130deg, #2d2d2e, #191a1d);
+  background: var(--ix-panel);
   padding: 17px 19px;
   gap: 9px;
-  box-shadow: inset 0 1px #ffffff15;
+  box-shadow: inset 0 1px rgba(255, 255, 255, 0.05);
 }
 .assignment .cue {
   font-size: 16px;
@@ -1664,8 +1702,8 @@ select:focus-visible {
   padding-inline: 5px;
 }
 .demoOptions button[aria-pressed="true"] {
-  background: #ffffff18;
-  color: var(--ti);
+  background: rgba(255, 255, 255, 0.15);
+  color: #ffffff;
 }
 .demo {
   display: grid;
@@ -1792,9 +1830,9 @@ select:focus-visible {
 }
 .optionTabs [aria-pressed="true"],
 .silhouettes [aria-pressed="true"] {
-  background: #dad0bf20;
-  border-color: var(--ti);
-  color: var(--ink);
+  background: rgba(255, 255, 255, 0.13);
+  border-color: rgba(255, 255, 255, 0.48);
+  color: #ffffff;
 }
 .silhouettes span {
   display: block;
@@ -1824,7 +1862,7 @@ select:focus-visible {
 .demoOptions button[aria-pressed="true"],
 .optionTabs button[aria-pressed="true"],
 .silhouettes button[aria-pressed="true"] {
-  color: #f7efe1;
+  color: #ffffff;
 }
 .demoOptions button {
   min-width: 0;
@@ -1913,17 +1951,15 @@ select:focus-visible {
   padding-inline: clamp(12px, 5vw, 44px);
 }
 .welcomeEntry .welcomeCard {
-  background:
-    radial-gradient(ellipse 72% 40% at 77% -16%, #d5c6ab44, transparent),
-    linear-gradient(140deg, #242528, #151619 63%);
-  border: 1px solid #ebdfcf36;
+  background: var(--ix-panel);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow:
-    inset 0 1px #ffffff20,
-    0 25px 84px #0005;
-  padding: clamp(19px, 5vw, 36px);
-  border-radius: 30px;
+    inset 0 1px rgba(255, 255, 255, 0.05),
+    0 24px 72px rgba(0, 0, 0, 0.72);
+  padding: clamp(20px, 5vw, 34px);
+  border-radius: 28px;
   max-width: 480px;
-  gap: clamp(16px, 3vh, 32px);
+  gap: clamp(16px, 3vh, 28px);
 }
 .welcomeEntry .welcomeCard h1 {
   font-size: clamp(29px, 7.9vw, 42px);
@@ -1980,8 +2016,8 @@ select:focus-visible {
     color: var(--muted);
   }
   .workspace .coach .logLine[aria-current="step"] {
-    background: #433d34;
-    color: #fff4e3;
+    background: rgba(255, 255, 255, 0.12);
+    color: #ffffff;
   }
   .workspace .coach + .sessionTools {
     width: calc(100% - 265px);
@@ -2000,5 +2036,466 @@ select:focus-visible {
   }
   .setLog .logLine[aria-current="step"] {
     transition: background-color 0.18s;
+  }
+}
+
+/* IRONIX 2.1 · Premium Mobile-First Refinements */
+main.shell {
+  padding-bottom: calc(128px + env(safe-area-inset-bottom));
+}
+main.shell.activeMain {
+  padding-bottom: calc(256px + env(safe-area-inset-bottom));
+}
+.bottomNav {
+  height: 60px;
+  width: min(calc(100% - 40px), 316px);
+  border-radius: 30px;
+}
+.navIconWrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.navActiveDot {
+  position: absolute;
+  top: -2px;
+  right: -6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ix-success);
+  box-shadow: 0 0 0 2px #0e0e10;
+}
+
+/* Tour overlay */
+.tourCard {
+  gap: 20px;
+}
+.tourIcon {
+  width: 64px;
+  height: 64px;
+  border-radius: 20px;
+  background: var(--ix-raised);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+}
+.tourDots {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+.tourDots span {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.24);
+  transition: width 0.2s ease, background-color 0.2s ease;
+}
+.tourDots span.on {
+  width: 20px;
+  background: #ffffff;
+}
+
+/* Compact iPhone-style swipeable widget stack (~1/6 to 1/5 of screen height) */
+.widgetStack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.widgetHead {
+  padding-inline: 2px;
+}
+.widgetEditBtn {
+  min-height: 36px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.widgetTrack {
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  scrollbar-width: none;
+  gap: 0;
+  border-radius: 20px;
+  background: var(--ix-panel);
+  border: 1px solid var(--edge);
+  box-shadow: var(--ix-fine);
+}
+.widgetTrack::-webkit-scrollbar {
+  display: none;
+}
+.widgetSlide {
+  flex: 0 0 100%;
+  width: 100%;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+  min-height: 118px;
+  max-height: 142px;
+  padding: 14px 16px;
+  border-radius: 0;
+  text-align: left;
+  align-items: stretch;
+  justify-content: center;
+}
+.wSlideBody {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+.wSlideMetric {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.wSlideMetric strong {
+  font-size: clamp(26px, 7vw, 32px);
+  line-height: 1;
+  letter-spacing: -0.04em;
+  color: #ffffff;
+}
+.wSlideMetric span {
+  font-size: 13px;
+  color: var(--muted);
+}
+.wSlideChart {
+  flex-direction: row;
+  align-items: center;
+  gap: 14px;
+}
+.wSlideCol {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 0 0 auto;
+  min-width: 112px;
+}
+.wSlideNum {
+  font-size: clamp(24px, 6.4vw, 28px);
+  line-height: 1;
+  letter-spacing: -0.04em;
+  color: #ffffff;
+}
+.wSlideNum em {
+  font-style: normal;
+  font-size: 0.56em;
+  color: var(--muted);
+}
+.wSlideChart .bars {
+  height: 50px;
+  margin-top: 0;
+  color: rgba(255, 255, 255, 0.72);
+}
+.widgetDots {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  min-height: 20px;
+}
+.widgetDots button {
+  width: 8px;
+  height: 8px;
+  min-height: 20px;
+  padding: 6px 3px;
+  background: transparent;
+}
+.widgetDots button::before {
+  content: "";
+  display: block;
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.24);
+  transition: width 0.2s ease, background-color 0.2s ease;
+}
+.widgetDots button.on::before {
+  width: 16px;
+  background: #ffffff;
+}
+
+/* Quick access cards on Home (Guides & Nutrition) */
+.quickCards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.quickCards.single {
+  grid-template-columns: minmax(0, 1fr);
+}
+.quickCard {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  text-align: left;
+  gap: 10px;
+  padding: 13px 14px;
+  border-radius: 18px;
+  background: var(--ix-panel);
+  border: 1px solid var(--edge);
+  color: var(--fg);
+}
+.quickCard:hover:not(:disabled) {
+  background: var(--ix-raised);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+.quickCard > svg:first-child {
+  color: rgba(255, 255, 255, 0.85);
+  width: 19px;
+  height: 19px;
+  flex: none;
+}
+.quickCard > svg:last-child {
+  margin-left: auto;
+  color: var(--muted);
+}
+.quickCard span {
+  min-width: 0;
+}
+.quickCard b {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+}
+.quickCard small {
+  font-size: 12px;
+  margin-top: 2px;
+}
+
+/* Drag & Drop rows (PreWorkout, Active order, Widget editor) */
+.dragRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 10px 8px 4px;
+  border-radius: 15px;
+  background: var(--ix-raised);
+  border: 1px solid transparent;
+  transition: border-color 0.14s, background-color 0.14s, transform 0.14s;
+}
+.dragTitle {
+  min-width: 140px;
+}
+.dragTitle b {
+  display: block;
+  font-size: 14px;
+  line-height: 1.25;
+  overflow-wrap: break-word;
+}
+.dragActions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+.dragActions .circle.small {
+  width: 34px;
+  height: 34px;
+  min-height: 34px;
+}
+.dragRow.activeRow {
+  border-color: rgba(255, 255, 255, 0.36);
+  background: rgba(255, 255, 255, 0.1);
+}
+.dragRow.isDragging {
+  border-color: rgba(255, 255, 255, 0.55);
+  background: #232327;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.72);
+}
+.dragHandle {
+  touch-action: none;
+  cursor: grab;
+  color: var(--muted);
+  min-width: 36px;
+  min-height: 44px;
+  padding: 0;
+}
+.dragHandle:active {
+  cursor: grabbing;
+  color: #ffffff;
+}
+
+/* Gym Active Workout Redesign */
+.dualTimerPill {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--ix-panel);
+  border: 1px solid var(--edge);
+  min-height: 44px;
+}
+.dualTimerPill > span {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.1;
+}
+.dualTimerPill small {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+.dualTimerPill b {
+  font-size: 15px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--ix-time);
+}
+.dualTimerPill b.overtime {
+  color: var(--color-ember);
+}
+.dualTimerPill i {
+  width: 1px;
+  height: 22px;
+  background: var(--edge);
+}
+.gymHero {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px;
+  border-radius: 22px;
+  background: var(--ix-panel);
+  border: 1px solid var(--edge);
+}
+.gymVisual {
+  flex: none;
+  padding: 0;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid var(--edge);
+  background: #101113;
+}
+.gymVisual .pose {
+  width: clamp(92px, 26vw, 132px);
+  border-radius: 0;
+}
+.gymMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.gymTitleBtn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  min-height: 0;
+  padding: 0;
+  gap: 4px;
+}
+.gymTitleBtn b {
+  font-size: clamp(18px, 5vw, 24px);
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  font-weight: 660;
+}
+.gymSetCard {
+  gap: 14px;
+}
+.planTag {
+  color: #ffffff !important;
+  font-weight: 560;
+}
+.gymInputs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.gymField {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 16px;
+  background: #060607;
+  border: 1px solid var(--edge);
+}
+.gymField small {
+  font-size: 11px;
+  color: var(--muted);
+  text-align: center;
+}
+.gymStepper {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.gymStepper .circle.small {
+  width: 38px;
+  height: 38px;
+  min-height: 38px;
+}
+.gymStepper input {
+  text-align: center;
+  font-size: clamp(22px, 6vw, 28px);
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  padding: 4px 2px;
+  min-height: 44px;
+  background: transparent;
+}
+.whyInline summary {
+  min-height: 32px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.gymQuickBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.gymQuickBar .chip {
+  flex: 1 1 auto;
+  min-height: 40px;
+  font-size: 12px;
+  padding: 4px 10px;
+}
+.activeDraftCard {
+  border-color: rgba(163, 217, 181, 0.34);
+  background: var(--ix-panel);
+}
+.missedCard {
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+@media (max-width: 420px) {
+  .weekDetail .numbers {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .quickCards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .gymStepper .circle.small {
+    width: 34px;
+    height: 34px;
+    min-height: 34px;
+  }
+}
+@media (min-width: 960px) {
+  .bottomNav {
+    width: var(--rail);
+  }
+  .gymMode .coach {
+    max-width: 680px;
+    padding-right: 0;
+  }
+  .gymMode .coach .setLog {
+    position: static;
+    width: 100%;
   }
 }

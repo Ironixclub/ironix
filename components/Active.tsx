@@ -1,18 +1,18 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, type PointerEvent } from "react"
 import {
   ArrowDown,
+  ArrowDownToLine,
   ArrowUp,
   Check,
-  ChevronLeft,
+  ChevronDown,
   ChevronRight,
   Ellipsis,
-  ChevronDown,
-  Info,
+  GripVertical,
+  ListOrdered,
   MapPin,
   Pause,
   Play,
   Plus,
-  RotateCcw,
   ShieldAlert,
   Timer,
   Trash2,
@@ -43,6 +43,7 @@ import {
   movement,
   newSet,
   pauseWorkout,
+  remainingWorkoutMs,
   resizeWorkingSets,
   resolveStationLabel,
   resumeWorkout,
@@ -92,7 +93,8 @@ export function Active({
     [newStationMode, setNewStationMode] = useState<LoadMode>("total"),
     [newStationStep, setNewStationStep] = useState("2.5"),
     [renameValue, setRenameValue] = useState(""),
-    frame = useRef<HTMLDivElement>(null),
+    [draggingIdx, setDraggingIdx] = useState<number | null>(null),
+    orderListRef = useRef<HTMLDivElement>(null),
     lock = useRef(-Infinity)
 
   const m = w.items[idx],
@@ -132,10 +134,29 @@ export function Active({
     window.scrollTo(0, 0)
   }
 
-  function reorder(to: number) {
+  function reorderItem(fromIndex: number, toIndex: number, keepOpen = false) {
+    if (fromIndex === toIndex || toIndex < 0 || toIndex >= w.items.length) return
     const items = [...w.items]
-    items.splice(to, 0, ...items.splice(idx, 1))
-    navigate(to, { items })
+    items.splice(toIndex, 0, ...items.splice(fromIndex, 1))
+    const nextCurrent =
+      idx === fromIndex
+        ? toIndex
+        : fromIndex < idx && toIndex >= idx
+          ? idx - 1
+          : fromIndex > idx && toIndex <= idx
+            ? idx + 1
+            : idx
+    if (keepOpen) update({ items, current: nextCurrent })
+    else navigate(nextCurrent, { items })
+  }
+
+  function postponeCurrent() {
+    if (!m || w.items.length < 2) return
+    const items = [...w.items]
+    const [moved] = items.splice(idx, 1)
+    items.push(moved)
+    const nextIdx = Math.min(idx, items.length - 1)
+    navigate(nextIdx, { items, restEnd: 0 })
   }
 
   function restricted(x: Movement) {
@@ -185,6 +206,13 @@ export function Active({
   const stationLabel = m ? resolveStationLabel(data, m) : ""
   const stationsForMove = m ? (data.settings?.stations ?? []).filter((s) => s.exercise === m.id) : []
 
+  function editPendingActual(patch: Partial<RepSet>) {
+    if (pending < 0 || !m) return
+    edit({
+      sets: m.sets.map((row, i) => (i === pending ? { ...row, ...patch } : row)),
+    })
+  }
+
   function input(i: number) {
     if (stopped || isPausedSession || !m.sets[i] || (!m.sets[i].done && (i !== pending || cooling)))
       return
@@ -195,13 +223,14 @@ export function Active({
   function record(i: number, result: RepSet) {
     const original = m.sets[i]
     if (!original || stopped || isPausedSession || !validEntry(m, result)) return
-    if (!original.done && (cooling || pending !== i || performance.now() - lock.current < 350)) return
+    const at = Date.now()
+    if (!original.done && (cooling || pending !== i || at - lock.current < 350)) return
     const sets = [...m.sets]
     const changed = original.kg !== result.kg || original.reps !== result.reps
     sets[i] = {
       ...result,
       done: true,
-      ...(!original.done ? { durationMs: elapsedSetMs(w, Date.now()) } : {}),
+      ...(!original.done ? { durationMs: elapsedSetMs(w, at) } : {}),
       ...(original.done && changed ? { rir: "", effort: "" } : {}),
     }
     const output = { sets, stable: original.done && !changed ? m.stable : false }
@@ -219,9 +248,8 @@ export function Active({
       edit(output, { entry: undefined })
       return
     }
-    lock.current = performance.now()
+    lock.current = at
     guard(true)
-    // Bring the timer (or the next set) back into reach after scrolling to the input.
     window.scrollTo(0, 0)
     const following = sets.findIndex((s, j) => j > i && !s.done && !s.warmup)
     if (!original.warmup && following >= 0) {
@@ -241,7 +269,6 @@ export function Active({
         }
       }
     }
-    const at = Date.now()
     tick(at)
     const seconds = w.autoRest === false ? 0 : m.target.rest
     edit(output, {
@@ -278,38 +305,14 @@ export function Active({
     edit({ sets: resizeWorkingSets(m, n), stable: false })
   }
 
-  useEffect(() => {
-    const viewport = window.visualViewport
-    const root = frame.current
-    if (!viewport || !root) return
-    const fit = () => {
-      if (viewport.scale !== 1) return
-      root.style.setProperty("--visible-height", viewport.height + "px")
-      root.style.setProperty(
-        "--keyboard",
-        Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop) + "px",
-      )
-      root.style.setProperty("--visual-top", viewport.offsetTop + "px")
-      const el = document.activeElement
-      if (el instanceof HTMLInputElement && root.contains(el)) el.scrollIntoView({ block: "nearest" })
-    }
-    fit()
-    viewport.addEventListener("resize", fit)
-    viewport.addEventListener("scroll", fit)
-    return () => {
-      viewport.removeEventListener("resize", fit)
-      viewport.removeEventListener("scroll", fit)
-    }
-  }, [])
-
   const unfinished = (x: Movement) => !restricted(x) && x.sets.some((s) => !s.done)
   const after = w.items.findIndex((x, i) => i > idx && unfinished(x))
   const next = after >= 0 ? after : w.items.findIndex((x, i) => i < idx && unfinished(x))
   const complete = w.items.filter((x) => x.sets.length && x.sets.every((s) => s.done)).length
   const elapsed = elapsedWorkoutMs(w, now)
-  const swStart = w.stopwatch?.offset
-  const swCurrent =
-    (w.stopwatch?.elapsed ?? 0) + (swStart !== undefined ? Math.max(0, elapsed - swStart) : 0)
+  const remaining = remainingWorkoutMs(w, now)
+  const overtime = remaining < 0
+
   function changeRest(end: number) {
     update({ restEnd: end, setOffset: nextSetOffset(w, end) })
   }
@@ -320,21 +323,24 @@ export function Active({
     open(isPausedSession ? "" : "controls")
   }
 
+  function onOrderDragMove(ev: PointerEvent<HTMLButtonElement>, from: number) {
+    if (draggingIdx !== from || !orderListRef.current) return
+    const rows = Array.from(orderListRef.current.querySelectorAll<HTMLElement>("[data-order-idx]"))
+    const hit = rows.find((el) => {
+      const r = el.getBoundingClientRect()
+      return ev.clientY >= r.top && ev.clientY <= r.bottom
+    })
+    if (hit) {
+      const to = Number(hit.dataset.orderIdx)
+      if (Number.isInteger(to) && to !== from) {
+        reorderItem(from, to, true)
+        setDraggingIdx(to)
+      }
+    }
+  }
+
   const restFraction = cooling ? Math.min(1, rest / Math.max(1, m.target.rest * 1000)) : 0
   const restTime = clock(Math.ceil(Math.max(0, rest) / 1000) * 1000)
-  const restDigits = useRef<HTMLElement>(null)
-  const [showMiniRest, setShowMiniRest] = useState(false)
-  useEffect(() => {
-    const digits = restDigits.current
-    if (!cooling || !digits || !window.IntersectionObserver) return
-    const observer = new IntersectionObserver(
-      ([entry]) => setShowMiniRest(entry.intersectionRatio < 0.8),
-      { threshold: 0.8, rootMargin: "0px 0px -96px 0px" },
-    )
-    observer.observe(digits)
-    return () => observer.disconnect()
-  }, [cooling])
-
   const countdown = cooling ? (
     <span className="miniRest" role="timer" aria-label={"Осталось отдыха " + restTime}>
       <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -347,16 +353,24 @@ export function Active({
   const finishInDock = !isPausedSession && !cooling && !pendingSet && next < 0 && stats.sets > 0 && !!m
 
   return (
-    <div ref={frame} className="stack active">
+    <div className="stack active gymMode">
       <div className="between sessionTop">
         <button onClick={back} className="circle" aria-label="Свернуть">
           <ChevronDown />
         </button>
-        {m && (
-          <button className="link" onClick={() => open("order")}>
-            Упражнение {idx + 1} из {w.items.length}
-          </button>
-        )}
+        <button className="dualTimerPill" aria-label="Таймеры тренировки" onClick={() => open("controls")}>
+          <span>
+            <small>Прошло</small>
+            <b>{clock(elapsed)}</b>
+          </span>
+          <i aria-hidden />
+          <span>
+            <small>{overtime ? "Сверх плана" : "Осталось"}</small>
+            <b className={overtime ? "overtime" : ""}>
+              {overtime ? "+" + clock(-remaining) : clock(remaining)}
+            </b>
+          </span>
+        </button>
         {m ? (
           <button
             className="circle techniqueButton"
@@ -367,12 +381,22 @@ export function Active({
             ?
           </button>
         ) : (
-          <b>Тренировка</b>
+          <button className="circle" aria-label="Управление" onClick={() => open("controls")}>
+            <Ellipsis />
+          </button>
         )}
       </div>
+
       {isPausedSession && popup !== "controls" && (
-        <div className="noticeBox" role="status">
-          Занятие на паузе
+        <div className="noticeBox between" role="status">
+          <span>
+            {w.autoPaused
+              ? "Автопауза после перерыва — время сохранено."
+              : "Тренировка на паузе."}
+          </span>
+          <button className="link" onClick={togglePause}>
+            Продолжить
+          </button>
         </div>
       )}
 
@@ -414,8 +438,6 @@ export function Active({
         </aside>
 
         <div className="stack">
-          {w.light && <small>Облегчённый день · сохраняйте запас, без прибавки.</small>}
-
           {!m && (
             <div className="empty panel">
               <h2>Свободная тренировка</h2>
@@ -429,56 +451,35 @@ export function Active({
 
           {m && (
             <section className="coach" key={m.id + "-" + (m.stationId ?? idx)}>
-              <div className="coachHeader">
+              {/* Focused Gym Hero: Exercise Image + Name + Step count */}
+              <div className="gymHero">
                 <button
-                  className="exerciseVisual"
-                  aria-label="Увеличить иллюстрацию и посмотреть оборудование"
+                  className="gymVisual"
+                  aria-label="Открыть технику и видео упражнения"
                   onClick={() => open("mentor")}
                 >
                   <Illustration id={m.id} />
                 </button>
-                <button className="row text-left" onClick={() => open("details")}>
-                  <span className="grow">
+                <div className="gymMeta grow">
+                  <div className="between">
+                    <span className="kicker">
+                      Упражнение {idx + 1} из {w.items.length}
+                    </span>
+                    <button
+                      className="circle small"
+                      aria-label="Параметры упражнения"
+                      onClick={() => open("settings")}
+                    >
+                      <Ellipsis size={16} />
+                    </button>
+                  </div>
+                  <button className="gymTitleBtn" onClick={() => open("details")}>
                     <b>{e.name}</b>
                     <small>
-                      {e.equipment.map((i) => gear[i]).join(" · ") || muscles[e.main]} · запас{" "}
-                      {m.target.rir} <Info size={13} />
+                      {stationLabel || e.equipment.map((i) => gear[i]).join(" · ") || muscles[e.main]}
                     </small>
-                  </span>
-                </button>
-                <button
-                  className="circle"
-                  aria-label="Параметры упражнения"
-                  onClick={() => open("settings")}
-                >
-                  <Ellipsis />
-                </button>
-              </div>
-
-              <div className="stationRow">
-                <button
-                  type="button"
-                  className="chip"
-                  onClick={() => {
-                    setNewStationMode(
-                      effectiveLoadMode(m) === "unknown"
-                        ? defaultLoadMode(m.id)
-                        : (effectiveLoadMode(m) as LoadMode),
-                    )
-                    setNewStationStep(String(m.kgStep ?? 2.5))
-                    setRenameValue(stationLabel)
-                    open("station")
-                  }}
-                >
-                  <MapPin size={14} />
-                  {stationLabel ? stationLabel : "Общая станция"}
-                </button>
-
-                {!finishInDock && (
-                  <button className="link" onClick={() => open("end")}>
-                    Завершить
                   </button>
-                )}
+                </div>
               </div>
 
               {stopped ? (
@@ -495,14 +496,14 @@ export function Active({
                         cy="110"
                         r="99"
                         pathLength="100"
-                        stroke="var(--ix-accent)"
+                        stroke="#ffffff"
                         strokeLinecap="round"
                         transform="rotate(-90 110 110)"
                         strokeDasharray={100 * restFraction + " 100"}
                       />
                     </svg>
-                    <span className="cue">Отдых между подходами</span>
-                    <strong className="loadDigits" role="timer" ref={restDigits}>
+                    <span className="cue">Отдых</span>
+                    <strong className="loadDigits" role="timer">
                       {restTime}
                     </strong>
                   </div>
@@ -539,10 +540,10 @@ export function Active({
                   )}
                 </div>
               ) : pendingSet ? (
-                <SetCard m={m} index={pending} />
+                <SetCard m={m} index={pending} onEditActual={editPendingActual} />
               ) : (
                 <div className="setCard exerciseTotal">
-                  <span className="cue">Рабочие подходы</span>
+                  <span className="cue">Рабочие подходы выполнены</span>
                   <strong className="loadDigits">
                     {m.sets.filter(working).length}
                     <em>из {workCount}</em>
@@ -577,71 +578,29 @@ export function Active({
                 </>
               )}
 
-              {!stopped && (
-                <div className="coachLinks">
-                  {!cooling && pendingSet && (
-                    <div className="row" style={{ gap: 6 }}>
-                      <button
-                        type="button"
-                        className="chip"
-                        aria-label="Секундомер подхода"
-                        onClick={() => {
-                          update({
-                            stopwatch:
-                              swStart === undefined
-                                ? { elapsed: swCurrent, offset: elapsedWorkoutMs(w) }
-                                : { elapsed: swCurrent },
-                          })
-                        }}
-                      >
-                        <Timer size={14} />
-                        {swCurrent > 0 || swStart !== undefined ? clock(swCurrent) : "Секундомер"}
-                      </button>
-                      {swCurrent > 0 && (
-                        <button
-                          type="button"
-                          className="circle small"
-                          aria-label="Сбросить секундомер"
-                          onClick={() => {
-                            update({ stopwatch: undefined })
-                          }}
-                        >
-                          <RotateCcw size={13} />
-                        </button>
-                      )}
-                    </div>
-                  )}
-
-                  <button className="link" onClick={() => open("replace")}>
+              {/* Compact gym quick actions: postpone busy machine, reorder, replace, pain */}
+              <div className="gymQuickBar">
+                {w.items.length > 1 && idx < w.items.length - 1 && (
+                  <button className="chip" onClick={postponeCurrent}>
+                    <ArrowDownToLine size={14} />
+                    Занят · позже
+                  </button>
+                )}
+                <button className="chip" onClick={() => open("order")}>
+                  <ListOrdered size={14} />
+                  Порядок
+                </button>
+                {!stopped && (
+                  <button className="chip" onClick={() => open("replace")}>
                     Заменить
                   </button>
-                  <button className="link danger" onClick={() => open("pain")}>
-                    <ShieldAlert size={15} />
-                    Боль · остановить
+                )}
+                {!stopped && (
+                  <button className="chip danger" onClick={() => open("pain")}>
+                    <ShieldAlert size={14} />
+                    Боль
                   </button>
-                </div>
-              )}
-
-              <div className="between exerciseNav">
-                <button
-                  className="circle"
-                  disabled={!idx}
-                  onClick={() => navigate(idx - 1)}
-                  aria-label="Предыдущее упражнение"
-                >
-                  <ChevronLeft />
-                </button>
-                <button className="link" onClick={() => open("order")}>
-                  Сменить упражнение
-                </button>
-                <button
-                  aria-label="Следующее упражнение"
-                  className="circle"
-                  disabled={idx === w.items.length - 1}
-                  onClick={() => navigate(idx + 1)}
-                >
-                  <ChevronRight />
-                </button>
+                )}
               </div>
 
               <SetTable m={m} index={pending} edit={input} />
@@ -658,24 +617,10 @@ export function Active({
               )}
             </section>
           )}
-
-          <div className="row wrap sessionTools">
-            {m && (
-              <button className="secondary grow" onClick={() => open("order")}>
-                Список и порядок
-              </button>
-            )}
-            <button className="secondary grow" onClick={() => open("add")}>
-              <Plus />
-              Добавить упражнение
-            </button>
-          </div>
-          <button className="link" style={{ alignSelf: "center" }} onClick={() => open("cancel")}>
-            Отменить тренировку
-          </button>
         </div>
       </div>
 
+      {/* Bottom one-handed gym dock */}
       <div className="sessionDock">
         {m &&
           !isPausedSession &&
@@ -691,13 +636,13 @@ export function Active({
               }}
             >
               Пропустить отдых
-              {showMiniRest && countdown}
+              {countdown}
             </button>
           ) : pendingSet ? (
             <>
               <button
                 className="primary"
-                aria-label={prepared ? "Выполнил " + score(pendingSet) : undefined}
+                aria-label={prepared ? "Выполнил " + score(pendingSet) : "Указать результат"}
                 onClick={() => (prepared ? record(pending, pendingSet) : input(pending))}
               >
                 {prepared ? (
@@ -706,17 +651,17 @@ export function Active({
                     Выполнил <span>{score(pendingSet)}</span>
                   </>
                 ) : (
-                  "Указать результат"
+                  "Указать вес и повторы"
                 )}
               </button>
               <div className="dockSecondary">
                 {prepared ? (
                   <button className="link" onClick={() => input(pending)}>
-                    Другой результат
+                    Шкала выбора
                   </button>
                 ) : (
                   <button className="link" onClick={skipPendingSet}>
-                    Пропустить замер
+                    Пропустить подход
                   </button>
                 )}
                 {previous?.done && (
@@ -733,40 +678,44 @@ export function Active({
             </button>
           ) : finishInDock ? (
             <button className="primary" onClick={() => open("end")}>
-              Завершить
+              Завершить тренировку
               <Check />
             </button>
           ) : null)}
+
         <div className="sessionClock glass">
           <button
             className="circle"
-            aria-label={
-              popup === "controls" ? "Таймер" : isPausedSession ? "Продолжить занятие" : "Пауза занятия"
-            }
+            aria-label={isPausedSession ? "Продолжить занятие" : "Пауза занятия"}
             onClick={togglePause}
           >
             {isPausedSession ? <Play fill="currentColor" /> : <Pause fill="currentColor" />}
           </button>
           <button aria-label="Управление тренировкой" onClick={() => open("controls")}>
-            {clock(elapsed)}
+            {isPausedSession ? "Пауза" : clock(elapsed)}
           </button>
-          <button className="circle" aria-label="Действия" onClick={() => open("controls")}>
-            <Ellipsis />
+          <button
+            className="link"
+            style={{ paddingInline: 10 }}
+            onClick={() => open("end")}
+          >
+            Завершить
           </button>
         </div>
-        <small>
-          {isPausedSession
-            ? "Пауза"
-            : cooling
-              ? "Отдых · " + restTime
-              : pendingSet
-                ? "Время подхода · " + clock(elapsedSetMs(w, now))
-                : w.title}
-        </small>
       </div>
+
       {popup === "controls" && (
         <Modal title={isPausedSession ? "Занятие на паузе" : "Тренировка"} close={() => open("")}>
-          <div className="controlsTime">{clock(elapsed)}</div>
+          <div className="numbers">
+            <div>
+              <strong>{clock(elapsed)}</strong>
+              <small>Прошло</small>
+            </div>
+            <div>
+              <strong>{overtime ? "+" + clock(-remaining) : clock(remaining)}</strong>
+              <small>{overtime ? "Сверх плана" : "Осталось"}</small>
+            </div>
+          </div>
           {cooling && <small className="text-center">Осталось отдыха · {restTime}</small>}
           <button className="primary" onClick={togglePause}>
             {isPausedSession ? <Play /> : <Pause />}
@@ -774,10 +723,14 @@ export function Active({
           </button>
           <button className="secondary" onClick={back}>
             <ChevronDown />
-            Свернуть
+            Свернуть в раздел «Тренировка»
+          </button>
+          <button className="secondary" onClick={() => open("add")}>
+            <Plus />
+            Добавить упражнение
           </button>
           <button className="secondary danger" onClick={() => open("end")}>
-            Завершить тренировку
+            Завершить и сохранить
           </button>
           <button className="link danger" onClick={() => open("cancel")}>
             Отменить тренировку
@@ -942,8 +895,24 @@ export function Active({
         </Modal>
       )}
 
-      {popup === "settings" && (
+      {popup === "settings" && m && (
         <Modal title="Параметры упражнения" close={() => open("")}>
+          <button
+            className="secondary"
+            onClick={() => {
+              setNewStationMode(
+                effectiveLoadMode(m) === "unknown"
+                  ? defaultLoadMode(m.id)
+                  : (effectiveLoadMode(m) as LoadMode),
+              )
+              setNewStationStep(String(m.kgStep ?? 2.5))
+              setRenameValue(stationLabel)
+              open("station")
+            }}
+          >
+            <MapPin size={16} />
+            Станция · {stationLabel || "Общая"}
+          </button>
           {!stopped && (
             <>
               <div className="between">
@@ -965,15 +934,6 @@ export function Active({
               <button
                 className="secondary"
                 onClick={() => {
-                  resizeSets(workCount + 1)
-                  open("")
-                }}
-              >
-                Добавить рабочий подход
-              </button>
-              <button
-                className="secondary"
-                onClick={() => {
                   const sets = [...m.sets]
                   sets.splice(pending < 0 ? sets.length : pending, 0, {
                     ...newSet(undefined, bodyweight(m.id) ? 0 : undefined),
@@ -990,7 +950,7 @@ export function Active({
                 Шаг веса, кг
                 <select
                   style={{ width: 120 }}
-                  value={m.kgStep ?? 1}
+                  value={m.kgStep ?? 2.5}
                   onChange={(ev) => edit({ kgStep: Number(ev.target.value) })}
                 >
                   {[0.25, 0.5, 1, 1.25, 2, 2.5, 5, 10].map((n) => (
@@ -1000,18 +960,6 @@ export function Active({
                   ))}
                 </select>
               </label>
-              {pendingSet && (
-                <button
-                  className="link"
-                  onClick={() => {
-                    const j = m.sets.findLastIndex((s) => !s.done)
-                    edit({ sets: m.sets.filter((_, i) => i !== j), stable: false })
-                    open("")
-                  }}
-                >
-                  Удалить незавершённый подход
-                </button>
-              )}
             </>
           )}
           <button className="secondary" onClick={() => open("rest")}>
@@ -1043,7 +991,7 @@ export function Active({
         />
       )}
 
-      {popup === "details" && (
+      {popup === "details" && m && (
         <Details
           movement={m}
           light={w.light}
@@ -1055,7 +1003,7 @@ export function Active({
         />
       )}
 
-      {popup === "replace" && (
+      {popup === "replace" && m && (
         <Modal title="Заменить упражнение" close={() => open("")}>
           <p>Только сегодня · {e.name}</p>
           {m.sets.some((s) => s.done) ? (
@@ -1089,7 +1037,7 @@ export function Active({
         </Modal>
       )}
 
-      {popup === "replaceCatalog" && (
+      {popup === "replaceCatalog" && m && (
         <Modal title="Выбрать замену" close={() => open("")}>
           <Library
             data={data}
@@ -1130,50 +1078,90 @@ export function Active({
       )}
 
       {popup === "order" && (
-        <Modal title="Упражнения" close={() => open("")}>
-          {w.items.map((x, i) => (
-            <button
-              className={"option " + (i === idx ? "on" : "")}
-              key={x.id + "-" + (x.stationId ?? i)}
-              onClick={() => update({ current: i })}
-            >
-              <span>
-                {i + 1}. {exercise(x.id).name}
-                {x.stationLabel ? " · " + resolveStationLabel(data, x) : ""}
-              </span>
-              <span>
-                {x.sets.filter((s) => s.done).length}/{x.sets.length}
-              </span>
+        <Modal title="Порядок упражнений" close={() => open("")}>
+          <small>Перетащите упражнение за ручку или выберите, к какому перейти сейчас.</small>
+          <div className="stack" ref={orderListRef} style={{ gap: 8 }}>
+            {w.items.map((x, i) => {
+              const name = exercise(x.id).name
+              return (
+                <div
+                  key={x.id + "-" + (x.stationId ?? i)}
+                  data-order-idx={i}
+                  className={
+                    "dragRow" +
+                    (i === idx ? " activeRow" : "") +
+                    (draggingIdx === i ? " isDragging" : "")
+                  }
+                >
+                  <button
+                    type="button"
+                    className="dragHandle"
+                    aria-label={"Перетащить · " + name}
+                    onPointerDown={(ev) => {
+                      ev.preventDefault()
+                      ev.currentTarget.setPointerCapture(ev.pointerId)
+                      setDraggingIdx(i)
+                    }}
+                    onPointerMove={(ev) => onOrderDragMove(ev, i)}
+                    onPointerUp={() => setDraggingIdx(null)}
+                    onPointerCancel={() => setDraggingIdx(null)}
+                  >
+                    <GripVertical size={18} />
+                  </button>
+                  <button
+                    type="button"
+                    className="grow text-left"
+                    style={{ justifyContent: "flex-start" }}
+                    onClick={() => navigate(i)}
+                  >
+                    <span>
+                      <b style={{ display: "block", fontSize: 14 }}>
+                        {i + 1}. {name}
+                      </b>
+                      <small>
+                        {x.sets.filter((s) => s.done).length}/{x.sets.length} подх.
+                      </small>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="circle small"
+                    disabled={i === 0}
+                    aria-label={"Выше · " + name}
+                    onClick={() => reorderItem(i, i - 1, true)}
+                  >
+                    <ArrowUp size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className="circle small"
+                    disabled={i === w.items.length - 1}
+                    aria-label={"Ниже · " + name}
+                    onClick={() => reorderItem(i, i + 1, true)}
+                  >
+                    <ArrowDown size={14} />
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+          <div className="between wrap" style={{ marginTop: 4 }}>
+            <button className="secondary" onClick={() => open("add")}>
+              <Plus size={16} />
+              Добавить
             </button>
-          ))}
-          <div className="between">
-            <button className="chip" disabled={!idx} onClick={() => reorder(idx - 1)}>
-              <ArrowUp size={15} />
-              Выше
-            </button>
             <button
-              className="chip"
-              disabled={idx === w.items.length - 1}
-              onClick={() => reorder(idx + 1)}
-            >
-              <ArrowDown size={15} />
-              Ниже
-            </button>
-            <button
-              className="circle danger"
-              aria-label="Удалить упражнение"
+              className="link danger"
               onClick={() => open("remove")}
             >
-              <Trash2 size={16} />
+              <Trash2 size={15} />
+              Удалить текущее
             </button>
           </div>
-          <button className="primary" onClick={() => navigate(idx)}>
-            К упражнению
-          </button>
         </Modal>
       )}
 
-      {popup === "rest" && (
+      {popup === "rest" && m && (
         <Modal title="Отдых между подходами" close={() => open("")}>
           <small>
             Длительность задаётся для текущего упражнения. Автозапуск можно отключить до конца занятия.

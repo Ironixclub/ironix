@@ -4,6 +4,7 @@ import { Summary } from "./Summary"
 import { useLayoutEffect, useRef, useState } from "react"
 import {
   ArrowDown,
+  CalendarClock,
   CalendarDays,
   ArrowUp,
   BookOpen,
@@ -32,6 +33,7 @@ import { calibration, generate, isPaused } from "@/lib/program"
 import { exercise, goals } from "@/lib/catalog"
 import { defaultLoadMode, last, loadModeLabels } from "@/lib/training"
 import { Details, ExRow, Library, Modal, alternatives } from "./Shared"
+import { PlanDetails } from "./Workouts"
 
 export type Screen =
   | "home"
@@ -52,6 +54,7 @@ export type HomeProps = {
   plans: Plan[]
   today: string
   configured: boolean
+  lockedUntilCalibration: boolean
   draft?: Workout
   go: (screen: Screen) => void
   start: (plan?: Plan) => void
@@ -62,6 +65,7 @@ export type HomeProps = {
   pauseProgram: () => void
   saveStations: (stations: Station[], defaultStations?: Record<string, string>) => void
   savePlanOverride: (date: string, override?: PlanOverride) => void
+  reschedulePlan: (originalDate: string, targetDate?: string) => void
 }
 
 function DemoPreviewModal({
@@ -122,10 +126,10 @@ function DemoPreviewModal({
 }
 
 export function Home(props: Parameters<typeof Summary>[0] & { hasSetupDraft: boolean }) {
-  const { configured, draft, data, today, go, start, review, postpone, skipCalibration, plans } = props
-  const [demo, setDemo] = useState(false)
+  const { configured, draft, data, today, go, start, review, postpone, plans } = props
+  const [calPreview, setCalPreview] = useState<Plan>()
   const calibrationPlan =
-    configured && data.settings?.needsCalibration && !draft
+    configured && data.settings?.needsCalibration
       ? calibration(data.settings.profile, today, data)
       : undefined
   const next = plans.find(
@@ -137,35 +141,18 @@ export function Home(props: Parameters<typeof Summary>[0] & { hasSetupDraft: boo
   )
   return (
     <Summary {...props}>
-      {!configured && !draft && data.history.length === 0 && (
+      {!configured && (
         <article className="trainingCard">
-          <small className="eyebrow">Персональная программа</small>
-          <strong>Ваш план на четыре недели</strong>
+          <small className="eyebrow">Первый шаг</small>
+          <strong>Настройте свой профиль</strong>
           <small>
-            Подберём упражнения под вашу цель, расписание и оборудование. Записанные подходы помогут
-            выбрать рабочие веса.
+            Ответьте на несколько вопросов о целях, днях и оборудовании — затем начнём короткую
+            калибровку весов.
           </small>
           <button className="primary" onClick={() => go("setup")}>
-            {props.hasSetupDraft ? "Продолжить настройку" : "Настроить план"}
-          </button>
-          <button className="secondary" onClick={() => start()}>
-            Свободная тренировка
-          </button>
-          <button className="link" onClick={() => setDemo(true)}>
-            Посмотреть пример плана
+            {props.hasSetupDraft ? "Продолжить настройку" : "Настроить программу"}
           </button>
         </article>
-      )}
-      {!configured && !draft && data.history.length > 0 && (
-        <div className="cardPair">
-          <button onClick={() => go("setup")}>
-            {props.hasSetupDraft ? "Продолжить настройку" : "Настроить план"}
-          </button>
-          <button onClick={() => start()}>Свободная тренировка</button>
-        </div>
-      )}
-      {demo && (
-        <DemoPreviewModal today={today} close={() => setDemo(false)} setup={() => go("setup")} />
       )}
       {configured &&
         !draft &&
@@ -183,17 +170,27 @@ export function Home(props: Parameters<typeof Summary>[0] & { hasSetupDraft: boo
       {calibrationPlan && calibrationPlan.ids.length > 0 && (
         <article className="trainingCard">
           <small className="eyebrow">
-            Стартовые веса · {countExercises(calibrationPlan.ids.length)}
+            Первый шаг · Full Body · {countExercises(calibrationPlan.ids.length)}
           </small>
           <strong>Калибровочная тренировка</strong>
-          <small>Запишите несколько комфортных подходов. Проверять максимум не нужно.</small>
-          <button className="primary" onClick={() => start(calibrationPlan)}>
-            Начать калибровку
+          <small>
+            По 2 комфортных подхода в базовых движениях — жимы, тяги и ноги. По результатам соберём
+            персональную программу на месяц.
+          </small>
+          <small>
+            {calibrationPlan.ids.length} упр. · {calibrationPlan.ids.length * 2} подх. · ≈{" "}
+            {calibrationPlan.minutes} мин
+          </small>
+          <button className="primary" onClick={() => (draft ? go("workouts") : start(calibrationPlan))}>
+            {draft ? "Перейти к активной тренировке" : "Начать калибровку"}
           </button>
-          <button className="link" onClick={skipCalibration}>
-            Определить веса во время тренировок
+          <button className="secondary" onClick={() => setCalPreview(calibrationPlan)}>
+            Посмотреть упражнения
           </button>
         </article>
+      )}
+      {calPreview && (
+        <PlanDetails plan={calPreview} data={data} close={() => setCalPreview(undefined)} />
       )}
       {review && review.ids.length > 0 && (
         <section className="panel content stack">
@@ -232,6 +229,7 @@ export function Plans(
     pauseProgram,
     saveStations,
     savePlanOverride,
+    reschedulePlan,
   } = props
   const [opened, setOpened] = useState(plans.find((s) => s.date >= today)?.date ?? "")
   const anchor = useRef<{ button: HTMLButtonElement; top: number } | null>(null)
@@ -258,6 +256,8 @@ export function Plans(
   const [swapTarget, setSwapTarget] = useState<{ date: string; id: string } | null>(null)
   const [stationTarget, setStationTarget] = useState<{ date: string; id: string } | null>(null)
   const [newStationLabel, setNewStationLabel] = useState("")
+  const [rescheduleTarget, setRescheduleTarget] = useState<Plan | null>(null)
+  const [moveDate, setMoveDate] = useState(today)
 
   const programPaused = !!data.settings?.pauses.some((a) => !a.to)
   const stations = data.settings?.stations ?? []
@@ -419,6 +419,7 @@ export function Plans(
                               plan.minutes +
                               " мин"}
                           {(override || template) && !done ? " · изменено" : ""}
+                          {plan.originalDate ? " · перенесено" : ""}
                         </small>
                       </span>
                       <ChevronRight
@@ -569,9 +570,23 @@ export function Plans(
                             )}
 
                             {ids.length > 0 && (
-                              <button className="primary" onClick={() => start(plan)}>
-                                {date === today ? "Начать тренировку" : "Выполнить сегодня вне плана"}
-                              </button>
+                              <div className="row wrap">
+                                <button className="primary grow" onClick={() => start(plan)}>
+                                  {date === today ? "Начать тренировку" : "Провести сегодня"}
+                                </button>
+                                {!done && (
+                                  <button
+                                    className="outline"
+                                    onClick={() => {
+                                      setMoveDate(date < today ? today : add(date, 1))
+                                      setRescheduleTarget(plan)
+                                    }}
+                                  >
+                                    <CalendarClock size={15} />
+                                    Перенести
+                                  </button>
+                                )}
+                              </div>
                             )}
                           </>
                         )}
@@ -766,6 +781,60 @@ export function Plans(
               Создать и выбрать
             </button>
           </div>
+        </Modal>
+      )}
+
+      {rescheduleTarget && (
+        <Modal title="Перенести тренировку" close={() => setRescheduleTarget(null)}>
+          <p>
+            <b>{rescheduleTarget.title}</b> ({dateLabel(rescheduleTarget.date, true)}). Выберите новый
+            день — тренировка сохранит все упражнения и статус плановой.
+          </p>
+          <div className="row wrap">
+            {[today, add(today, 1), add(today, 2)].map((d) => (
+              <button
+                key={d}
+                type="button"
+                className={"chip " + (moveDate === d ? "on" : "")}
+                onClick={() => setMoveDate(d)}
+              >
+                {d === today ? "Сегодня" : d === add(today, 1) ? "Завтра" : dateLabel(d)}
+              </button>
+            ))}
+          </div>
+          <label>
+            Новая дата
+            <input
+              type="date"
+              min={today}
+              value={moveDate}
+              onChange={(e) => {
+                if (/^\d{4}-\d\d-\d\d$/.test(e.target.value)) setMoveDate(e.target.value)
+              }}
+            />
+          </label>
+          <button
+            className="primary"
+            disabled={!moveDate}
+            onClick={() => {
+              const orig = rescheduleTarget.originalDate ?? rescheduleTarget.date
+              reschedulePlan(orig, moveDate === orig ? undefined : moveDate)
+              setRescheduleTarget(null)
+            }}
+          >
+            Перенести на {dateLabel(moveDate)}
+          </button>
+          {rescheduleTarget.originalDate && (
+            <button
+              className="link"
+              onClick={() => {
+                reschedulePlan(rescheduleTarget.originalDate!, undefined)
+                setRescheduleTarget(null)
+              }}
+            >
+              Вернуть на {dateLabel(rescheduleTarget.originalDate)}
+            </button>
+          )}
         </Modal>
       )}
     </div>

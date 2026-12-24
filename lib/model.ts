@@ -79,6 +79,7 @@ export type Plan = {
   repeat?: boolean
   reason?: string
   calibration?: boolean
+  originalDate?: string
   date: string
   title: string
   ids: string[]
@@ -133,6 +134,9 @@ export type Workout = {
   planned?: string
   started: number
   end?: number
+  plannedMinutes?: number
+  lastActiveAt?: number
+  autoPaused?: boolean
   pausedAt?: number
   pausedMs?: number
   restPausedMs?: number
@@ -181,6 +185,7 @@ export type Settings = {
   stations?: Station[]
   defaultStations?: Record<string, string>
   planOverrides?: Record<string, PlanOverride>
+  rescheduled?: Record<string, string>
   profile: Profile
   blocked?: string[]
   archive: string[]

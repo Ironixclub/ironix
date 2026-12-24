@@ -1,20 +1,23 @@
 import { exercise, muscles } from "@/lib/catalog"
-import { calibration } from "@/lib/program"
-import { useLayoutEffect, useRef, useState, type PointerEvent } from "react"
+import { useRef, useState, type PointerEvent } from "react"
 import {
   ArrowDown,
   ArrowUp,
+  BookOpen,
   CalendarDays,
   Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   Flame,
+  GripVertical,
   Minus,
   Moon,
   Pencil,
   Plus,
   RotateCcw,
+  SlidersHorizontal,
+  Utensils,
 } from "lucide-react"
 import { add, clock, dateLabel, local, monday, weekDays, type Plan } from "@/lib/model"
 import { generate, isPaused, streak } from "@/lib/program"
@@ -22,10 +25,11 @@ import { weekStats, planFinished } from "@/lib/week"
 import { totals } from "@/lib/training"
 import { defaultTiles, readTiles, saveLocal, tileNames, type Tile, type Template } from "@/lib/storage"
 import { Glyphs, PlanDetails, PlanFacts, fromPlan } from "./Workouts"
-import { ExRow, Details, Modal } from "./Shared"
+import { Details, Modal } from "./Shared"
 import type { HomeProps } from "./Home"
 
 const week = (date: string) => Array.from({ length: 7 }, (_, i) => add(monday(date), i))
+
 function Calendar({
   date,
   select,
@@ -81,13 +85,14 @@ function Calendar({
     </Modal>
   )
 }
+
 export function Bars({ values, labels }: { values: number[]; labels: string[] }) {
   const max = Math.max(1, ...values)
   return (
     <span className="bars" aria-hidden>
       {values.map((n, i) => (
         <span key={i}>
-          <i style={{ height: n ? Math.max(3, (100 * n) / max) + "%" : 1 }} />
+          <i style={{ height: n ? Math.max(6, (100 * n) / max) + "%" : 2 }} />
           {labels[i] && <small>{labels[i]}</small>}
         </span>
       ))}
@@ -95,19 +100,134 @@ export function Bars({ values, labels }: { values: number[]; labels: string[] })
   )
 }
 
-type TileDrag = {
-  key: Tile
-  x: number
-  y: number
-  left: number
-  top: number
-  before: Tile[]
-  pointer: number
-}
-function lift(box: HTMLElement, d: TileDrag) {
-  const rect = box.getBoundingClientRect()
-  const face = box.querySelector<HTMLElement>(".tileFace")!
-  face.style.transform = `translate(${d.left - rect.left}px, ${d.top - rect.top}px) scale(1.055)`
+function WidgetOrderEditor({
+  initial,
+  onSave,
+  close,
+}: {
+  initial: Tile[]
+  onSave: (next: Tile[]) => void
+  close: () => void
+}) {
+  const [order, setOrder] = useState<Tile[]>(initial)
+  const [dragging, setDragging] = useState<Tile | null>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+  const allKeys = Object.keys(tileNames) as Tile[]
+  const hidden = allKeys.filter((k) => !order.includes(k))
+
+  function move(key: Tile, to: number) {
+    if (to < 0 || to >= order.length) return
+    const next = order.filter((k) => k !== key)
+    next.splice(to, 0, key)
+    setOrder(next)
+  }
+
+  function onHandleDown(e: PointerEvent<HTMLButtonElement>, key: Tile) {
+    e.preventDefault()
+    e.currentTarget.setPointerCapture(e.pointerId)
+    setDragging(key)
+  }
+
+  function onHandleMove(e: PointerEvent<HTMLButtonElement>, key: Tile) {
+    if (dragging !== key || !listRef.current) return
+    const rows = Array.from(listRef.current.querySelectorAll<HTMLElement>("[data-widget-row]"))
+    const target = rows.find((el) => {
+      const r = el.getBoundingClientRect()
+      return e.clientY >= r.top && e.clientY <= r.bottom
+    })?.dataset.widgetRow as Tile | undefined
+    if (target && target !== key) {
+      move(key, order.indexOf(target))
+    }
+  }
+
+  return (
+    <Modal title="Виджеты на главной" close={close}>
+      <small>Выберите показатели и перетащите их за ручку в нужном порядке.</small>
+      <div className="stack" ref={listRef} style={{ gap: 8 }}>
+        {order.map((key, i) => (
+          <div
+            key={key}
+            data-widget-row={key}
+            className={"dragRow" + (dragging === key ? " isDragging" : "")}
+          >
+            <button
+              type="button"
+              className="dragHandle"
+              aria-label={"Перетащить · " + tileNames[key]}
+              onPointerDown={(e) => onHandleDown(e, key)}
+              onPointerMove={(e) => onHandleMove(e, key)}
+              onPointerUp={() => setDragging(null)}
+              onPointerCancel={() => setDragging(null)}
+            >
+              <GripVertical size={18} />
+            </button>
+            <b className="grow">{tileNames[key]}</b>
+            <button
+              type="button"
+              className="circle small"
+              disabled={i === 0}
+              aria-label={"Раньше · " + tileNames[key]}
+              onClick={() => move(key, i - 1)}
+            >
+              <ArrowUp size={15} />
+            </button>
+            <button
+              type="button"
+              className="circle small"
+              disabled={i === order.length - 1}
+              aria-label={"Позже · " + tileNames[key]}
+              onClick={() => move(key, i + 1)}
+            >
+              <ArrowDown size={15} />
+            </button>
+            <button
+              type="button"
+              className="circle small danger"
+              disabled={order.length <= 1}
+              aria-label={"Убрать · " + tileNames[key]}
+              onClick={() => setOrder(order.filter((k) => k !== key))}
+            >
+              <Minus size={15} />
+            </button>
+          </div>
+        ))}
+      </div>
+      {hidden.length > 0 && (
+        <div className="stack" style={{ gap: 6 }}>
+          <small>Скрытые виджеты</small>
+          <div className="row wrap">
+            {hidden.map((key) => (
+              <button
+                key={key}
+                type="button"
+                className="chip"
+                onClick={() => setOrder([...order, key])}
+              >
+                <Plus size={14} />
+                {tileNames[key]}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      <div className="between wrap" style={{ marginTop: 4 }}>
+        <button type="button" className="link" onClick={() => setOrder([...defaultTiles])}>
+          <RotateCcw size={14} />
+          Стандартный набор
+        </button>
+        <button
+          type="button"
+          className="primary"
+          onClick={() => {
+            onSave(order)
+            close()
+          }}
+        >
+          Готово
+        </button>
+      </div>
+    </Modal>
+  )
 }
 
 type Props = HomeProps & {
@@ -119,6 +239,7 @@ type Props = HomeProps & {
   selectedDay: string
   selectDay: (d: string) => void
 }
+
 export function Summary({
   owner,
   units,
@@ -126,9 +247,9 @@ export function Summary({
   data,
   today,
   configured,
+  lockedUntilCalibration,
   go,
   start,
-  draft,
   report,
   children,
   editTemplate,
@@ -140,11 +261,12 @@ export function Summary({
   const [calendar, showCalendar] = useState(false),
     [details, showDetails] = useState<Plan>()
   const [saved, save] = useState(() => readTiles(owner)),
-    [pending, setPending] = useState<Tile[]>(),
-    [adding, setAdding] = useState(false),
+    [editingWidgets, setEditingWidgets] = useState(false),
+    [activeSlide, setActiveSlide] = useState(0),
     [error, warn] = useState("")
-  const editing = !!pending,
-    order = pending ?? saved
+  const trackRef = useRef<HTMLDivElement>(null)
+  const [movement, show] = useState("")
+
   const profile = configured ? data.settings?.profile : undefined
   function around(d: string) {
     if (!profile || d < profile.start) return []
@@ -160,12 +282,6 @@ export function Summary({
   const done =
     data.history.find((w) => planFinished(w, date)) ?? data.history.find((w) => w.date === date)
   const current = date === today
-  const [movement, show] = useState("")
-  const firstPlan =
-    current && data.settings?.needsCalibration && profile && !draft
-      ? calibration(profile, today, data)
-      : undefined
-  const calibrating = !!firstPlan?.ids.length
   const nextPlan = plans.find(
     (x) =>
       x.date > date &&
@@ -173,444 +289,353 @@ export function Summary({
       !isPaused(data.settings, x.date) &&
       !data.history.some((w) => planFinished(w, x.date)),
   )
-  const upcoming = calibrating
-    ? firstPlan
-    : planned && (!done || !planFinished(done, date))
-      ? planned
-      : nextPlan
-  const inProgress = draft?.items[draft.current ?? 0]
+
   const stats = weekStats(data, date, today, plans, configured)
   const { days, sessions, sums, work } = stats
   const minutes = Math.round(sums.ms / 60000)
   const latest = data.history[0]
   const chain = configured ? streak(data, today) : 0
-  function tile(key: Tile) {
+  const tiles = saved.length ? saved : [...defaultTiles]
+
+  function scrollToSlide(i: number) {
+    const el = trackRef.current
+    if (!el) return
+    setActiveSlide(i)
+    el.scrollTo({ left: i * el.clientWidth, behavior: "smooth" })
+  }
+
+  function handleTrackScroll() {
+    const el = trackRef.current
+    if (!el || !el.clientWidth) return
+    const idx = Math.round(el.scrollLeft / el.clientWidth)
+    if (idx !== activeSlide) setActiveSlide(Math.max(0, Math.min(tiles.length - 1, idx)))
+  }
+
+  function openWidget(key: Tile) {
+    if (key === "history" && latest) {
+      report(latest)
+      return
+    }
+    if (key === "time" || key === "volume" || key === "rings" || key === "sets") {
+      openMetric(key === "time" || key === "volume" ? key : "week", date)
+      return
+    }
+    go("progress")
+  }
+
+  function renderWidgetContent(key: Tile) {
     switch (key) {
       case "rings":
         return (
-          <span className="weekBrief">
-            <small>
-              {dateLabel(days[0])} — {dateLabel(days[6])}
-            </small>
-            <strong>
-              {stats.planned
-                ? "По плану · " + stats.completed + "/" + stats.planned
-                : "Без плановых занятий"}
-            </strong>
+          <div className="wSlideBody">
+            <div className="between">
+              <span className="kicker">Неделя · {dateLabel(days[0])} — {dateLabel(days[6])}</span>
+              <ChevronRight size={16} />
+            </div>
+            <div className="wSlideMetric">
+              <strong>
+                {stats.planned ? `${stats.completed}/${stats.planned}` : `${sessions.length}`}
+              </strong>
+              <span>
+                {stats.planned ? "по плану" : "занятий"} · подходов {work}
+              </span>
+            </div>
             <progress value={stats.completed} max={stats.planned || 1} />
-            <small>
-              Всего занятий · {sessions.length}　Рабочих подходов · {work}
-            </small>
-          </span>
+          </div>
+        )
+      case "streak":
+        return (
+          <div className="wSlideBody">
+            <div className="between">
+              <span className="kicker">Серия по плану</span>
+              <ChevronRight size={16} />
+            </div>
+            <div className="wSlideMetric">
+              <strong className="row" style={{ gap: 6 }}>
+                <Flame size={24} />
+                {chain}
+              </strong>
+              <span>занятий подряд · всего за неделю {sessions.length}</span>
+            </div>
+          </div>
         )
       case "volume":
       case "time": {
-        const volume = key === "volume",
-          scale = units === "t" ? 1000 : 1
+        const isVolume = key === "volume"
+        const scale = units === "t" ? 1000 : 1
         return (
-          <span className={"stat " + key}>
-            <small>За неделю</small>
-            <strong>
-              {volume
-                ? (sums.volume / scale).toLocaleString("ru-RU", {
-                    maximumFractionDigits: scale === 1 ? 2 : 4,
-                  })
-                : minutes}
-              <em>{volume ? (scale === 1 ? " кг" : " т") : " мин"}</em>
-            </strong>
+          <div className="wSlideBody wSlideChart">
+            <div className="wSlideCol">
+              <span className="kicker">{isVolume ? "Объём за неделю" : "Время за неделю"}</span>
+              <strong className="wSlideNum">
+                {isVolume
+                  ? (sums.volume / scale).toLocaleString("ru-RU", {
+                      maximumFractionDigits: scale === 1 ? 0 : 2,
+                    })
+                  : minutes}
+                <em>{isVolume ? (scale === 1 ? " кг" : " т") : " мин"}</em>
+              </strong>
+            </div>
             <Bars
               labels={weekDays}
               values={days.map((d) => {
                 const t = totals(sessions.filter((w) => w.date === d))
-                return volume ? t.volume : t.ms
+                return isVolume ? t.volume : t.ms
               })}
             />
-          </span>
+          </div>
         )
       }
       case "history":
-        return latest ? (
-          <span className="row">
-            <Glyphs ids={latest.items.map((x) => x.id).slice(0, 1)} />
-            <span className="grow">
-              <b>{latest.title}</b>
-              <strong className="mint">{clock(totals([latest]).ms)}</strong>
-            </span>
-            <small>{dateLabel(latest.date)}</small>
-          </span>
-        ) : (
-          <span className="emptyHistory">Завершите первое занятие, чтобы увидеть его в истории.</span>
-        )
-      case "streak":
         return (
-          <span className="stat">
-            <Flame />
-            <strong>{chain}</strong>
-            <small>Занятий подряд по плану</small>
-          </span>
+          <div className="wSlideBody">
+            <div className="between">
+              <span className="kicker">Последнее занятие</span>
+              <ChevronRight size={16} />
+            </div>
+            {latest ? (
+              <div className="between" style={{ gap: 10 }}>
+                <div className="grow">
+                  <b style={{ display: "block", fontSize: 16 }}>{latest.title}</b>
+                  <small>
+                    {dateLabel(latest.date)} · {clock(totals([latest]).ms)}
+                  </small>
+                </div>
+                <Glyphs ids={latest.items.map((x) => x.id).slice(0, 1)} />
+              </div>
+            ) : (
+              <small>Завершите тренировку, чтобы увидеть её здесь.</small>
+            )}
+          </div>
         )
       case "sets":
         return (
-          <span className="stat">
-            <small>Рабочих за неделю</small>
-            <strong>{work}</strong>
-            <small>Без разминки</small>
-          </span>
+          <div className="wSlideBody">
+            <div className="between">
+              <span className="kicker">Рабочие подходы</span>
+              <ChevronRight size={16} />
+            </div>
+            <div className="wSlideMetric">
+              <strong>{work}</strong>
+              <span>за неделю без разминки</span>
+            </div>
+          </div>
         )
     }
   }
-  const grid = useRef<HTMLDivElement>(null)
-  const drag = useRef<TileDrag | undefined>(undefined)
-  const previous = useRef(new Map<string, DOMRect>())
-  useLayoutEffect(() => {
-    for (const box of grid.current?.querySelectorAll<HTMLElement>("[data-tile]") ?? []) {
-      const key = box.dataset.tile!,
-        old = previous.current.get(key)
-      if (drag.current && key === drag.current.key) {
-        lift(box, drag.current)
-        continue
-      }
-      if (!old) continue
-      const rect = box.getBoundingClientRect()
-      if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
-        box.animate(
-          [
-            { transform: "translate(" + (old.left - rect.left) + "px," + (old.top - rect.top) + "px)" },
-            { transform: "none" },
-          ],
-          { duration: 240, easing: "ease-out" },
-        )
-    }
-    previous.current.clear()
-  }, [pending])
-  function move(key: Tile, index: number) {
-    if (index < 0 || index >= order.length || index === order.indexOf(key)) return
-    grid.current
-      ?.querySelectorAll<HTMLElement>("[data-tile]")
-      .forEach((box) => previous.current.set(box.dataset.tile!, box.getBoundingClientRect()))
-    const list = order.filter((x) => x !== key)
-    list.splice(index, 0, key)
-    setPending(list)
-  }
-  function pointer(e: PointerEvent<HTMLDivElement>) {
-    const d = drag.current
-    if (!d || e.pointerId !== d.pointer) return
-    const el = e.currentTarget.querySelector<HTMLElement>('[data-tile="' + d.key + '"]')!
-    d.left += e.clientX - d.x
-    d.top += e.clientY - d.y
-    d.x = e.clientX
-    d.y = e.clientY
-    if (e.clientY > window.innerHeight - 100) window.scrollBy(0, 8)
-    else if (e.clientY < 85) window.scrollBy(0, -8)
-    lift(el, d)
-    // Hit-test destination slots without counting the animated tiles crossing them.
-    const slots = e.currentTarget.querySelectorAll<HTMLElement>("[data-tile]")
-    const gridRect = e.currentTarget.getBoundingClientRect()
-    const target = Array.from(slots).find((slot) => {
-      const x = e.clientX - gridRect.left - slot.offsetLeft
-      const y = e.clientY - gridRect.top - slot.offsetTop
-      return x >= 0 && y >= 0 && x <= slot.offsetWidth && y <= slot.offsetHeight
-    })?.dataset.tile as Tile | undefined
-    if (target && target !== d.key) move(d.key, order.indexOf(target))
-  }
-  function release(cancel = false) {
-    const d = drag.current
-    if (!d) return
-    if (cancel) setPending(d.before)
-    const box = grid.current?.querySelector<HTMLElement>(".lifting")
-    box?.classList.remove("lifting")
-    box?.querySelector<HTMLElement>(".tileFace")?.style.removeProperty("transform")
-    drag.current = undefined
-  }
-  function finish() {
-    try {
-      saveLocal(owner, "tiles", order)
-      save(order)
-      setPending(undefined)
-      warn("")
-      window.scrollTo(0, 0)
-    } catch {
-      warn("Не удалось сохранить сводку на устройстве.")
-    }
-  }
+
   return (
-    <div className={"summary" + (editing ? " editing" : "")}>
-      {editing ? (
-        <div className="editHead between">
-          <button className="circle" aria-label="Добавить блок" onClick={() => setAdding(true)}>
-            <Plus />
-          </button>
-          <b>Изменить сводку</b>
-          <button className="circle launch" aria-label="Готово" onClick={finish}>
-            <Check />
-          </button>
-        </div>
-      ) : (
-        <div className="summaryStart">
-          <div className="between greeting">
-            <b>{profile ? "Привет, " + profile.name : current ? "Сегодня" : "Обзор"}</b>
+    <div className="summary compactHome">
+      <div className="summaryStart">
+        <div className="between greeting">
+          <b>{profile ? "Привет, " + profile.name : "Привет"}</b>
+          {!lockedUntilCalibration && (
             <button onClick={() => showCalendar(true)}>
               {dateLabel(date, true)} <ChevronDown />
             </button>
-          </div>
-          <div className="weekPicker">
-            {dates.map((d, i) => {
-              const completed = data.history.some((w) => w.date === d),
-                plan = schedule(d)
-              return (
-                <button
-                  key={d}
-                  aria-label={
-                    dateLabel(d, true) + (completed ? ", есть запись" : "") + (plan ? ", по плану" : "")
-                  }
-                  aria-current={d === today ? "date" : undefined}
-                  aria-pressed={d === date}
-                  onClick={() => select(d)}
-                >
-                  {weekDays[i]}
-                  <b>{local(d).getDate()}</b>
-                  <span>{completed ? <Check /> : plan ? <i /> : null}</span>
-                </button>
-              )
-            })}
-          </div>
-          {!current && (
-            <button className="link" onClick={() => select(today)}>
-              Сегодня
-            </button>
           )}
-          {calibrating ? null : current && draft ? (
-            <article className="trainingCard">
-              <small className="eyebrow">Незавершённая тренировка</small>
-              <strong>{inProgress ? exercise(inProgress.id).name : draft.title}</strong>
-              <small>
-                {draft.pausedAt ? "Занятие на паузе" : "Идёт тренировка"} · {totals([draft]).sets} подх.
-              </small>
-              <button className="primary" onClick={() => go("active")}>
-                Продолжить тренировку
-              </button>
-            </article>
-          ) : done && (!planned || planFinished(done, date) || !current) ? (
-            <article className="trainingCard">
-              <Glyphs ids={done.items.map((m) => m.id)} />
-              <strong>{done.title}</strong>
-              <small>
-                {current ? "Завершено сегодня" : dateLabel(date)} · {totals([done]).sets} подх.
-              </small>
-              <button className="primary" onClick={() => report(done)}>
-                Посмотреть итог
-              </button>
-            </article>
-          ) : planned ? (
-            <article className="trainingCard">
-              <div className="between">
-                <small className="eyebrow">
-                  {current ? "Сегодня" : dateLabel(date, true)} ·{" "}
-                  {Array.from(new Set(planned.ids.map((id) => muscles[exercise(id).main])))
-                    .slice(0, 3)
-                    .join(" · ")}
-                </small>
-                {current && (
-                  <button
-                    className="circle"
-                    aria-label="Изменить тренировку"
-                    onClick={() => editTemplate(templateFor(planned) ?? fromPlan(planned, data))}
-                  >
-                    <Pencil />
-                  </button>
-                )}
-              </div>
-              <button className="planName" onClick={() => showDetails(planned)}>
-                <strong>{planned.title}</strong>
-                <PlanFacts plan={planned} />
-              </button>
-              {planned.reason && <small>{planned.reason}</small>}
-              <button
-                className="primary"
-                onClick={() => (current ? start(planned) : showDetails(planned))}
-              >
-                {current ? "Начать тренировку" : "Упражнения"}
-              </button>
-            </article>
-          ) : profile ? (
-            <article className="trainingCard">
-              <Moon />
-              <strong>
-                {isPaused(data.settings, date) && !data.settings?.restDays?.includes(date)
-                  ? "Пауза программы"
-                  : "День отдыха"}
-              </strong>
-              <small>Отдых не прерывает серию.</small>
-              {nextPlan && (
-                <button className="planName" onClick={() => showDetails(nextPlan)}>
-                  <b>
-                    {dateLabel(nextPlan.date, true)} · {nextPlan.title}
-                  </b>
-                  <PlanFacts plan={nextPlan} />
-                </button>
-              )}
-              <button className="primary" onClick={() => go("plan")}>
-                Открыть план
-              </button>
-              {current && (
-                <button className="link" onClick={() => start()}>
-                  Свободная тренировка сегодня
-                </button>
-              )}
-            </article>
-          ) : null}
-          {current && children}
-          {upcoming && profile && !draft && (
-            <div className="nextMoves">
-              <div className="between">
-                <b>
-                  {calibrating
-                    ? "На калибровке"
-                    : upcoming === planned
-                      ? "В тренировке"
-                      : "Далее по плану"}
-                </b>
-                <button className="link" onClick={() => showDetails(upcoming)}>
-                  Все · {upcoming.ids.length}
-                </button>
-              </div>
-              {upcoming.ids.slice(0, 3).map((id) => (
-                <ExRow key={id} id={id} click={() => show(id)} />
-              ))}
-            </div>
-          )}
-          {movement && (
-            <Details data={data} id={movement} close={() => show("")} planTitle={upcoming?.title} />
-          )}
-          {!current && !profile && !done && <p>Нет записей за этот день.</p>}
         </div>
-      )}
-      <div className="tileColumn">
-        <div
-          className="tileGrid"
-          ref={grid}
-          onPointerMove={pointer}
-          onPointerCancel={() => release(true)}
-          onPointerUp={() => release()}
-          onLostPointerCapture={(e) => {
-            if (e.target === e.currentTarget) release(true)
-          }}
-        >
-          {order.map((key, i) => (
-            <div
-              key={key}
-              data-tile={key}
-              className={"fitnessTile " + (key === "rings" || key === "history" ? "wide" : "")}
-            >
-              <div className="tileFace">
-                <button
-                  className="tileBody"
-                  aria-label={tileNames[key]}
-                  onClick={() => {
-                    if (!editing) {
-                      if (key === "time" || key === "volume" || key === "rings" || key === "sets")
-                        openMetric(key === "time" || key === "volume" ? key : "week", date)
-                      else go("progress")
-                    }
-                  }}
-                  onPointerDown={(e) => {
-                    if (!editing || e.button !== 0 || drag.current) return
-                    const el = e.currentTarget.closest<HTMLElement>("[data-tile]")!,
-                      rect = el.getBoundingClientRect()
-                    drag.current = {
-                      key,
-                      x: e.clientX,
-                      y: e.clientY,
-                      left: rect.left,
-                      top: rect.top,
-                      before: order,
-                      pointer: e.pointerId,
-                    }
-                    grid.current!.setPointerCapture(e.pointerId)
-                    el.classList.add("lifting")
-                    lift(el, drag.current)
-                  }}
-                >
-                  <span className="tileTitle">
-                    {tileNames[key]}
-                    {!editing && <ChevronRight />}
-                  </span>
-                  {tile(key)}
-                </button>
-                {editing && (
-                  <>
-                    <button
-                      className="removeTile"
-                      aria-label={"Убрать · " + tileNames[key]}
-                      onClick={() => setPending(order.filter((x) => x !== key))}
-                    >
-                      <Minus />
-                    </button>
-                    <div className="reorder">
-                      <button
-                        aria-label={"Раньше · " + tileNames[key]}
-                        disabled={!i}
-                        onClick={() => move(key, i - 1)}
-                      >
-                        <ArrowUp />
-                      </button>
-                      <button
-                        aria-label={"Позже · " + tileNames[key]}
-                        disabled={i === order.length - 1}
-                        onClick={() => move(key, i + 1)}
-                      >
-                        <ArrowDown />
-                      </button>
-                    </div>
-                  </>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-        {error && <small role="alert">{error}</small>}
-        {editing ? (
+
+        {/* Before calibration: focus strictly on calibration hero (passed via children), no empty stats/week */}
+        {lockedUntilCalibration ? (
           <>
-            <button className="secondary" onClick={() => setAdding(true)}>
-              <Plus />
-              Добавить
-            </button>
-            <div className="editOptions">
-              <button className="secondary" onClick={() => setPending([...defaultTiles])}>
-                <RotateCcw />
-                Стандартный набор
-              </button>
-              <button
-                className="link"
-                onClick={() => {
-                  setPending(undefined)
-                  warn("")
-                }}
-              >
-                Отмена
+            {children}
+            <div className="quickCards single">
+              <button className="quickCard" onClick={() => go("library")}>
+                <BookOpen size={20} />
+                <span>
+                  <b>Гайды упражнений</b>
+                  <small>Техника и каталог 69 движений</small>
+                </span>
+                <ChevronRight size={16} />
               </button>
             </div>
           </>
         ) : (
           <>
-            <button
-              className="secondary"
-              onClick={() => {
-                setPending([...saved])
-                window.scrollTo(0, 0)
-              }}
-            >
-              Изменить сводку
-            </button>
-            <div className="cardPair">
-              <button onClick={() => go("plan")}>
-                <CalendarDays />
-                План
-              </button>
+            <div className="weekPicker">
+              {dates.map((d, i) => {
+                const completed = data.history.some((w) => w.date === d),
+                  plan = schedule(d)
+                return (
+                  <button
+                    key={d}
+                    aria-label={
+                      dateLabel(d, true) + (completed ? ", есть запись" : "") + (plan ? ", по плану" : "")
+                    }
+                    aria-current={d === today ? "date" : undefined}
+                    aria-pressed={d === date}
+                    onClick={() => select(d)}
+                  >
+                    {weekDays[i]}
+                    <b>{local(d).getDate()}</b>
+                    <span>{completed ? <Check /> : plan ? <i /> : null}</span>
+                  </button>
+                )
+              })}
             </div>
+            {!current && (
+              <button className="link self-start" onClick={() => select(today)}>
+                Вернуться к сегодня
+              </button>
+            )}
+
+            {/* Main action card for the selected day (unfinished draft lives in "Тренировка", not here) */}
+            {done && (!planned || planFinished(done, date) || !current) ? (
+              <article className="trainingCard">
+                <Glyphs ids={done.items.map((m) => m.id)} />
+                <strong>{done.title}</strong>
+                <small>
+                  {current ? "Завершено сегодня" : dateLabel(date)} · {totals([done]).sets} подх.
+                </small>
+                <button className="primary" onClick={() => report(done)}>
+                  Посмотреть итог
+                </button>
+              </article>
+            ) : planned ? (
+              <article className="trainingCard">
+                <div className="between">
+                  <small className="eyebrow">
+                    {planned.originalDate
+                      ? "Перенесено · "
+                      : current
+                        ? "Сегодня · "
+                        : dateLabel(date, true) + " · "}
+                    {Array.from(new Set(planned.ids.map((id) => muscles[exercise(id).main])))
+                      .slice(0, 3)
+                      .join(" · ")}
+                  </small>
+                  {current && (
+                    <button
+                      className="circle"
+                      aria-label="Изменить тренировку"
+                      onClick={() => editTemplate(templateFor(planned) ?? fromPlan(planned, data))}
+                    >
+                      <Pencil />
+                    </button>
+                  )}
+                </div>
+                <button className="planName" onClick={() => showDetails(planned)}>
+                  <strong>{planned.title}</strong>
+                  <PlanFacts plan={planned} />
+                </button>
+                {planned.reason && <small>{planned.reason}</small>}
+                <button
+                  className="primary"
+                  onClick={() => (current ? start(planned) : showDetails(planned))}
+                >
+                  {current ? "Начать тренировку" : "Упражнения"}
+                </button>
+              </article>
+            ) : profile ? (
+              <article className="trainingCard">
+                <Moon />
+                <strong>
+                  {isPaused(data.settings, date) && !data.settings?.restDays?.includes(date)
+                    ? "Пауза программы"
+                    : "День отдыха"}
+                </strong>
+                <small>Отдых не прерывает серию.</small>
+                {nextPlan && (
+                  <button className="planName" onClick={() => showDetails(nextPlan)}>
+                    <b>
+                      {dateLabel(nextPlan.date, true)} · {nextPlan.title}
+                    </b>
+                    <PlanFacts plan={nextPlan} />
+                  </button>
+                )}
+                <button className="secondary" onClick={() => go("workouts")}>
+                  Открыть раздел «Тренировка»
+                </button>
+              </article>
+            ) : null}
+
+            {current && children}
           </>
         )}
       </div>
+
+      {/* Compact iPhone-style swipeable widget stack + Quick access cards (only post-calibration) */}
+      {!lockedUntilCalibration && (
+        <div className="tileColumn">
+          <section className="widgetStack" aria-label="Сводка">
+            <div className="between widgetHead">
+              <small className="kicker">Сводка</small>
+              <button
+                type="button"
+                className="link widgetEditBtn"
+                onClick={() => setEditingWidgets(true)}
+              >
+                <SlidersHorizontal size={14} />
+                Изменить
+              </button>
+            </div>
+            <div
+              ref={trackRef}
+              className="widgetTrack"
+              onScroll={handleTrackScroll}
+            >
+              {tiles.map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  data-tile={key}
+                  className="widgetSlide"
+                  aria-label={tileNames[key]}
+                  onClick={() => openWidget(key)}
+                >
+                  {renderWidgetContent(key)}
+                </button>
+              ))}
+            </div>
+            {tiles.length > 1 && (
+              <div className="widgetDots" role="tablist" aria-label="Переключить виджет">
+                {tiles.map((key, i) => (
+                  <button
+                    key={key}
+                    type="button"
+                    role="tab"
+                    aria-selected={i === activeSlide}
+                    aria-label={tileNames[key]}
+                    className={i === activeSlide ? "on" : ""}
+                    onClick={() => scrollToSlide(i)}
+                  />
+                ))}
+              </div>
+            )}
+            {error && <small role="alert">{error}</small>}
+          </section>
+
+          <div className="quickCards">
+            <button className="quickCard" onClick={() => go("library")}>
+              <BookOpen size={20} />
+              <span>
+                <b>Гайды упражнений</b>
+                <small>Каталог · 69 движений</small>
+              </span>
+              <ChevronRight size={16} />
+            </button>
+            <button className="quickCard" onClick={() => go("nutrition")}>
+              <Utensils size={20} />
+              <span>
+                <b>Питание</b>
+                <small>Дневник КБЖУ</small>
+              </span>
+              <ChevronRight size={16} />
+            </button>
+          </div>
+
+          <button className="quickCard planShortcut" onClick={() => go("plan")}>
+            <CalendarDays size={20} />
+            <span>
+              <b>План на месяц</b>
+              <small>Расписание, замены и перенос дней</small>
+            </span>
+            <ChevronRight size={16} />
+          </button>
+        </div>
+      )}
+
       {calendar && (
         <Calendar
           date={date}
@@ -623,25 +648,23 @@ export function Summary({
         />
       )}
       {details && <PlanDetails data={data} plan={details} close={() => showDetails(undefined)} />}
-      {adding && (
-        <Modal title="Добавить блок" close={() => setAdding(false)}>
-          {(Object.keys(tileNames) as Tile[])
-            .filter((k) => !order.includes(k))
-            .map((k) => (
-              <button
-                key={k}
-                className="secondary"
-                onClick={() => {
-                  setPending([...order, k])
-                  setAdding(false)
-                }}
-              >
-                <Plus />
-                {tileNames[k]}
-              </button>
-            ))}
-          {order.length === Object.keys(tileNames).length && <p>Все блоки уже в сводке.</p>}
-        </Modal>
+      {movement && <Details data={data} id={movement} close={() => show("")} />}
+      {editingWidgets && (
+        <WidgetOrderEditor
+          initial={tiles}
+          close={() => setEditingWidgets(false)}
+          onSave={(next) => {
+            try {
+              saveLocal(owner, "tiles", next)
+              save(next)
+              setActiveSlide(0)
+              trackRef.current?.scrollTo({ left: 0 })
+              warn("")
+            } catch {
+              warn("Не удалось сохранить настройки виджета.")
+            }
+          }}
+        />
       )}
     </div>
   )

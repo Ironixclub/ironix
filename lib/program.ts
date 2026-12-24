@@ -110,10 +110,10 @@ export function diagnoseConstraints(p: Profile, data: Data): ConstraintFix[] {
 }
 export const formats = {
   auto: ["Автоматический подбор", "Выбираем схему по вашим дням, опыту и доступным упражнениям."],
-  full: ["Всё тело", "Full Body · На каждом занятии сочетаем верх и низ, если позволяет инвентарь."],
-  split: ["Верх и низ", "Upper-Lower · Чередуем верх тела и ноги."],
-  ppl: ["Тяни, толкай, ноги", "Push-Pull-Legs · Тяги, жимы и ноги в разные дни."],
-  groups: ["Сплит по мышечным группам", "Четыре акцента с отдельным днём для плеч и рук."],
+  full: ["Full Body", "Все основные группы мышц за тренировку."],
+  split: ["Upper / Lower", "Отдельно верх и низ тела."],
+  ppl: ["Push / Pull / Legs", "Грудь, плечи и трицепс; спина и бицепс; отдельный день ног."],
+  groups: ["Сплит", "Распределение мышечных групп по дням."],
 } as const
 type Format = Exclude<keyof typeof formats, "auto">
 const upper: Muscle[] = ["chest", "back", "shoulder", "back", "biceps", "triceps", "forearm"]
@@ -235,11 +235,20 @@ export function scheduled(p: Profile, from: string, to: string) {
     if (p.days.includes(weekday(date))) list.push(date)
   return list
 }
+export function effectiveScheduled(s: Settings, from: string, to: string) {
+  const moved = s.rescheduled ?? {}
+  const base = scheduled(s.profile, from, to).filter((d) => !moved[d])
+  const incoming = Object.entries(moved)
+    .filter(([orig, target]) => orig >= s.profile.start && target >= from && target <= to)
+    .map(([, target]) => target)
+  return [...new Set([...base, ...incoming])].sort()
+}
 // A scheduled slot can be an intentional recovery day when no group is available.
 // Resolve only ambiguous slots. Skip current-day advice here to avoid recursion.
 export function countsAsSession(data: Data, date: string) {
   const settings = data.settings
   if (!settings || date < settings.profile.start) return true
+  if (settings.rescheduled?.[date]) return false
   const p = settings.profile
   const prior = add(date, -1)
   if (!p.days.includes(weekday(prior)) && !data.history.some((w) => w.date === prior && !w.repeat))
@@ -256,7 +265,7 @@ export function recoveryReason(data: Data, day: string) {
     return "После перерыва начните с меньшего числа подходов и без прибавки."
   if (
     config &&
-    scheduled(config.profile, add(last.date, 1), add(day, -1)).some(
+    effectiveScheduled(config, add(last.date, 1), add(day, -1)).some(
       (d) => d >= config.profile.start && !isPaused(config, d) && countsAsSession(data, d),
     )
   )
@@ -286,6 +295,17 @@ function planBlock(p: Profile, today: string, data: Data, withAdvice: boolean): 
   const { pool: available, style } = formatChoice(p, data)
   const rotation = rotations[style]
   const dates = scheduled(p, first, add(first, 27))
+  const movedIntoBlock = Object.entries(data.settings?.rescheduled ?? {})
+    .filter(
+      ([orig, target]) =>
+        orig >= start &&
+        orig < first &&
+        target >= first &&
+        target <= add(first, 27) &&
+        !data.history.some((w) => w.planned === orig),
+    )
+    .map(([orig]) => orig)
+  const blockDates = [...new Set([...movedIntoBlock, ...dates])].sort()
   const calibrated = new Set(
     data.history
       .find((w) => w.calibration && !w.repeat)
@@ -293,11 +313,11 @@ function planBlock(p: Profile, today: string, data: Data, withAdvice: boolean): 
       .map((m) => m.id),
   )
   let previous: Muscle[] = []
-  return dates.map((date, i) => {
+  return blockDates.map((date, i) => {
     const recent = data.history
       .filter((w) => w.date === add(date, -1) && !w.repeat)
       .flatMap((w) => w.items.map((m) => exercise(m.id).main))
-    const consecutive = dates[i - 1] === add(date, -1) && !isPaused(data.settings, dates[i - 1])
+    const consecutive = blockDates[i - 1] === add(date, -1) && !isPaused(data.settings, blockDates[i - 1])
     const tired = [...recent, ...(consecutive ? previous : [])]
     const [title, groups] = rotation[(i + (p.splitStart ?? 0)) % rotation.length]
     const reason = withAdvice && date === today ? recoveryReason(data, today) : ""
@@ -341,8 +361,13 @@ function planBlock(p: Profile, today: string, data: Data, withAdvice: boolean): 
             options[style === "full" && p.days.length > 1 && options.length > 1 ? 1 : 0],
         )
     }
+    const movedTo = !data.history.some((w) => w.planned === date)
+      ? data.settings?.rescheduled?.[date]
+      : undefined
+    const effectiveDate = movedTo ?? date
     const override =
-      !data.history.some((w) => w.planned === date) && data.settings?.planOverrides?.[date]
+      !data.history.some((w) => w.planned === effectiveDate) &&
+      (data.settings?.planOverrides?.[effectiveDate] ?? data.settings?.planOverrides?.[date])
     const overriddenIds = override
       ? override.ids.filter((id) => {
           const ex = catalog.find((c) => c.id === id)
@@ -358,7 +383,8 @@ function planBlock(p: Profile, today: string, data: Data, withAdvice: boolean): 
     const upper = previous.some((g) => !legs.includes(g) && g !== "core"),
       lower = previous.some((g) => legs.includes(g))
     return {
-      date,
+      date: effectiveDate,
+      ...(movedTo ? { originalDate: date } : {}),
       reason:
         reason ||
         (tired.length
@@ -381,19 +407,75 @@ function planBlock(p: Profile, today: string, data: Data, withAdvice: boolean): 
       target: t,
       minutes: Math.min(p.minutes, finalIds.length * (t.rest > 120 ? 12 : 10)),
     }
-  })
+  }).sort((a, b) => a.date.localeCompare(b.date))
 }
+// Full Body calibration covering ~8 core movement patterns (press, pull, legs, arms, core) in 2 sets each.
+const calibrationPatterns: { group: Muscle; prefer: string[] }[] = [
+  { group: "chest", prefer: ["bench", "dbbench", "machine", "push", "floor", "incline-dumbbell-press"] },
+  { group: "back", prefer: ["pulldown", "pull", "machine-high-row", "row", "dbrow", "yraise"] },
+  { group: "quads", prefer: ["legs", "goblet", "squat", "smith", "hack-squat", "air", "ext"] },
+  { group: "back", prefer: ["row", "dbrow", "chest-supported-dumbbell-row", "chest-supported-t-bar-row", "pulldown", "yraise"] },
+  { group: "shoulder", prefer: ["press", "shoulder-press-machine", "lateral", "machine-lateral-raise", "face", "wall"] },
+  { group: "ham", prefer: ["rdl", "legcurl", "seated-leg-curl", "hinge", "standing-leg-curl-machine", "steps"] },
+  { group: "biceps", prefer: ["curl", "barcurl", "hammer", "machine-preacher-curl", "cable-curl", "resist"] },
+  { group: "triceps", prefer: ["rope", "machine-triceps-extension", "dips", "kick", "close"] },
+  { group: "glutes", prefer: ["bridge", "lunge", "hip-abduction-machine", "cable-pull-through", "abduction"] },
+  { group: "core", prefer: ["crunch", "deadbug", "machine-abdominal-crunch", "cable-crunch"] },
+]
 export function calibration(p: Profile, today: string, data: Data): Plan {
-  const first = generate({ ...p, start: today }, today, data).find((day) => day.ids.length)
-  const ids = first?.ids.slice(0, Math.min(3, Math.floor(p.minutes / 10))) ?? []
+  const pool = formatChoice(p, data).pool
+  const picked: string[] = []
+  const maxCount = Math.min(8, Math.max(3, Math.floor(p.minutes / 5)))
+  const focusPatterns = p.focus.map((group) => ({ group, prefer: [] as string[] }))
+  for (const slot of [...focusPatterns, ...calibrationPatterns]) {
+    if (picked.length >= maxCount) break
+    const candidates = pool.filter((e) => e.main === slot.group && !picked.includes(e.id))
+    if (!candidates.length) continue
+    const preferred = slot.prefer.find((id) => candidates.some((c) => c.id === id))
+    picked.push(preferred ?? candidates[0].id)
+  }
+  if (picked.length < maxCount) {
+    for (const e of pool) {
+      if (picked.length >= maxCount) break
+      if (!picked.includes(e.id)) picked.push(e.id)
+    }
+  }
+  const baseTarget = target(p, true)
   return {
     date: today,
     title: "Калибровочная тренировка",
     calibration: true,
-    ids,
-    target: target(p, true),
-    minutes: ids.length * 8,
+    ids: picked,
+    target: { ...baseTarget, sets: 2, low: 8, high: 12, rest: 90, rir: 3, recovery: true },
+    minutes: Math.max(15, picked.length * 5),
   }
+}
+export function missedRecentPlan(data: Data, today: string): Plan | undefined {
+  const s = data.settings
+  if (!s || s.needsCalibration) return undefined
+  const lookback = add(today, -7)
+  const from = lookback < s.profile.start ? s.profile.start : lookback
+  if (from >= today) return undefined
+  const blockDates = [...new Set([from, add(today, -1)])]
+  const blocks = blockDates.flatMap((d) => planBlock(s.profile, d, data, false))
+  const seen = new Set<string>()
+  const unique = blocks.filter((p) => {
+    const k = (p.originalDate ?? p.date) + ":" + p.date
+    if (seen.has(k)) return false
+    seen.add(k)
+    return true
+  })
+  return unique
+    .filter(
+      (p) =>
+        p.date >= from &&
+        p.date < today &&
+        p.ids.length > 0 &&
+        !isPaused(s, p.date) &&
+        !s.rescheduled?.[p.originalDate ?? p.date] &&
+        !data.history.some((w) => w.planned === p.date && !w.calibration && !w.repeat),
+    )
+    .sort((a, b) => b.date.localeCompare(a.date))[0]
 }
 
 export function repeatDue(data: Data, today: string) {
@@ -424,7 +506,7 @@ export function repeatPlan(p: Profile, today: string, data: Data): Plan {
 export function streak(data: Data, today: string) {
   const s = data.settings
   if (!s) return 0
-  const dates = [...new Set([...s.archive, ...scheduled(s.profile, s.profile.start, today)])]
+  const dates = [...new Set([...s.archive, ...effectiveScheduled(s, s.profile.start, today)])]
     .sort()
     .reverse()
   let count = 0

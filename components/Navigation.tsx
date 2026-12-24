@@ -1,27 +1,43 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react"
-import { Dumbbell, House, BookOpen, Utensils, ChartNoAxesCombined, Play, Pause, X } from "lucide-react"
-import { type Workout, clock } from "@/lib/model"
-import { elapsedWorkoutMs } from "@/lib/training"
+import { Dumbbell, House, ChartNoAxesCombined, X } from "lucide-react"
 import type { Screen } from "./Home"
 
-const routes = [
+const allRoutes = [
   ["home", "Главная", House],
-  ["workouts", "Тренировки", Dumbbell],
-  ["library", "Упражнения", BookOpen],
-  ["nutrition", "Питание", Utensils],
+  ["workouts", "Тренировка", Dumbbell],
   ["progress", "Прогресс", ChartNoAxesCombined],
 ] as const
-export function Navigation({ view, go }: { view: string; go: (s: Screen) => void }) {
-  const current = routes.findIndex(
-    (r) => r[0] === (view === "report" ? "progress" : view === "plan" ? "workouts" : view),
-  )
+
+export function Navigation({
+  view,
+  go,
+  showProgress = true,
+  hasDraft = false,
+}: {
+  view: string
+  go: (s: Screen) => void
+  showProgress?: boolean
+  hasDraft?: boolean
+}) {
+  const routes = showProgress ? allRoutes : allRoutes.slice(0, 2)
+  const mapped =
+    view === "report"
+      ? "progress"
+      : view === "plan"
+        ? "workouts"
+        : view === "library" || view === "nutrition"
+          ? "home"
+          : view
+  const current = routes.findIndex((r) => r[0] === mapped)
   const [pos, set] = useState<number>()
   const tracking = useRef<{ id: number; x: number; y: number; dragged: boolean } | null>(null)
   const skip = useRef(false)
   function position(e: PointerEvent<HTMLElement>) {
-    const [first, second] = Array.from(e.currentTarget.querySelectorAll("button")).map((button) =>
+    const buttons = Array.from(e.currentTarget.querySelectorAll("button")).map((button) =>
       button.getBoundingClientRect(),
     )
+    if (buttons.length < 2) return 0
+    const [first, second] = buttons
     const vertical = Math.abs(second.top - first.top) > Math.abs(second.left - first.left)
     const offset = vertical
       ? (e.clientY - first.top - first.height / 2) / (second.top - first.top)
@@ -133,27 +149,16 @@ export function Navigation({ view, go }: { view: string; go: (s: Screen) => void
             skip.current = false
           }}
         >
-          <Icon />
+          <span className="navIconWrap">
+            <Icon />
+            {key === "workouts" && hasDraft && (
+              <i className="navActiveDot" aria-label="Есть активная тренировка" />
+            )}
+          </span>
           <span>{label}</span>
         </button>
       ))}
     </nav>
-  )
-}
-
-export function MiniPlayer({ draft, resume }: { draft: Workout; resume: () => void }) {
-  const [now, tick] = useState(() => Date.now())
-  useEffect(() => {
-    const t = setInterval(() => tick(Date.now()), 500)
-    return () => clearInterval(t)
-  }, [])
-  return (
-    <button className="miniPlayer" onClick={resume} aria-label="Вернуться к занятию">
-      {draft.pausedAt ? <Pause /> : <Play fill="currentColor" />}
-      <b>{draft.title}</b>
-      {!draft.pausedAt && draft.restEnd > now && <small>Отдых {clock(draft.restEnd - now)}</small>}
-      <span>{clock(elapsedWorkoutMs(draft, now))}</span>
-    </button>
   )
 }
 

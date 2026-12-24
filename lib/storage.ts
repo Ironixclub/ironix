@@ -61,9 +61,11 @@ export function parseEntries(map: EntryMap): Data {
 const storageKey = (id: string) => "ironix-v1:" + id
 const setupDraftKey = (id: string) => "ironix-v1:" + id + ":setup-draft"
 const GUEST_CHOICE_KEY = "ironix-v1:guest-choice"
+const LOCAL_ACCOUNT_KEY = "ironix-v1:local-account"
+const tourKey = (id: string) => "ironix-v1:" + id + ":tour-seen"
 
 const setupDraftSchema = z.object({
-  step: z.number().int().min(0).max(6),
+  step: z.number().int().min(0).max(8),
   profile: profileSchema.extend({
     name: z.string().max(35),
     age: z.number().nonnegative(),
@@ -163,13 +165,53 @@ export function setGuestChoice(on: boolean) {
   }
 }
 
+export function readLocalAccount(): { email: string } | null {
+  try {
+    const raw = localStorage.getItem(LOCAL_ACCOUNT_KEY)
+    if (!raw) return null
+    const parsed = z.object({ email: z.string().email() }).safeParse(JSON.parse(raw))
+    return parsed.success ? parsed.data : null
+  } catch {
+    return null
+  }
+}
+
+export function saveLocalAccount(email: string) {
+  try {
+    localStorage.setItem(LOCAL_ACCOUNT_KEY, JSON.stringify({ email: email.trim().toLowerCase() }))
+    localStorage.setItem(GUEST_CHOICE_KEY, "1")
+  } catch {
+    /* ignore inaccessible storage */
+  }
+}
+
+export function readTourSeen(id: string): boolean {
+  try {
+    return localStorage.getItem(tourKey(id)) === "1"
+  } catch {
+    return false
+  }
+}
+
+export function saveTourSeen(id: string) {
+  try {
+    localStorage.setItem(tourKey(id), "1")
+  } catch {
+    /* ignore inaccessible storage */
+  }
+}
+
 export function clearDeviceCache(id: string) {
   try {
     localStorage.removeItem(storageKey(id))
     for (const key of ["tiles", "templates", "units"])
       localStorage.removeItem(storageKey(id) + ":fitness-1:" + key)
     localStorage.removeItem(setupDraftKey(id))
-    if (id === "guest") localStorage.removeItem(GUEST_CHOICE_KEY)
+    localStorage.removeItem(tourKey(id))
+    if (id === "guest") {
+      localStorage.removeItem(GUEST_CHOICE_KEY)
+      localStorage.removeItem(LOCAL_ACCOUNT_KEY)
+    }
   } catch {
     /* ignore inaccessible storage */
   }

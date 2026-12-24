@@ -1,8 +1,11 @@
 import { useState } from "react"
 import {
   ArrowLeft,
+  ChartNoAxesCombined,
   ChevronRight,
   Check,
+  Dumbbell,
+  House,
   LogIn,
   LogOut,
   Pause,
@@ -10,6 +13,7 @@ import {
   Play,
   RefreshCw,
   Settings2,
+  Target,
   Trash2,
   UserRound,
 } from "lucide-react"
@@ -30,61 +34,72 @@ import { cloud } from "@/lib/storage"
 import { Modal } from "./Shared"
 import type { Screen } from "./Home"
 
-export function Welcome({
-  cloudAvailable,
-  authNotice,
-  onLogin,
-  onSignup,
-  onGuest,
-}: {
-  cloudAvailable: boolean
-  authNotice?: string
-  onLogin: () => void
-  onSignup: () => void
-  onGuest: () => void
-}) {
+export function Tour({ onFinish }: { onFinish: () => void }) {
+  const [step, setStep] = useState(0)
+  const slides = [
+    {
+      icon: House,
+      kicker: "1 из 4 · Главная",
+      title: "Всё важное на одном экране",
+      text: "Здесь — ваш фокус дня, компактный свайпаемый виджет статистики и быстрый доступ к гайдам упражнений.",
+    },
+    {
+      icon: Dumbbell,
+      kicker: "2 из 4 · Тренировка",
+      title: "Удобный режим прямо в зале",
+      text: "Настраивайте длительность и порядок упражнений перед стартом, записывайте реальные веса и повторы, следите за таймерами.",
+    },
+    {
+      icon: ChartNoAxesCombined,
+      kicker: "3 из 4 · Прогресс",
+      title: "История, календарь и рекорды",
+      text: "Календарь посещений, динамика весов, история занятий и замеры тела откроются сразу после калибровки.",
+    },
+    {
+      icon: Target,
+      kicker: "4 из 4 · Первый шаг",
+      title: "Калибровка рабочих весов",
+      text: "Начните с короткой тренировки Full Body (~8 базовых движений по 2 подхода), чтобы точно подобрать веса для программы на месяц.",
+    },
+  ]
+  const current = slides[step]
+  const Icon = current.icon
   return (
-    <div className="welcomeEntry">
-      <section className="welcomeCard">
-        <img className="logo" src="/brand/ironix-logo.svg" alt="IRONIX" />
-        <div className="stack" style={{ gap: 6 }}>
-          <span className="kicker">Бесплатная бета</span>
-          <h1>Дневник силовых тренировок</h1>
-          <p>Составьте программу под свой зал, записывайте подходы и следите за прогрессом.</p>
+    <div className="welcomeEntry tourOverlay" role="dialog" aria-modal="true" aria-label="Знакомство с IRONIX">
+      <section className="welcomeCard tourCard">
+        <div className="between">
+          <img className="logo" src="/brand/ironix-logo.svg" alt="IRONIX" />
+          <button type="button" className="link" onClick={onFinish}>
+            Пропустить
+          </button>
         </div>
-
-        {authNotice && (
-          <div className="noticeBox" role="status">
-            {authNotice}
-          </div>
-        )}
-
-        {cloudAvailable ? (
-          <div className="stack" style={{ gap: 10 }}>
-            <button className="primary" onClick={onSignup}>
-              Создать аккаунт
+        <div className="tourIcon">
+          <Icon size={34} />
+        </div>
+        <div className="stack enter" key={step} style={{ gap: 8 }}>
+          <span className="kicker">{current.kicker}</span>
+          <h1>{current.title}</h1>
+          <p>{current.text}</p>
+        </div>
+        <div className="tourDots" aria-hidden="true">
+          {slides.map((_, i) => (
+            <span key={i} className={i === step ? "on" : ""} />
+          ))}
+        </div>
+        <div className="row" style={{ gap: 10 }}>
+          {step > 0 && (
+            <button type="button" className="secondary" onClick={() => setStep(step - 1)}>
+              Назад
             </button>
-            <button className="secondary" onClick={onLogin}>
-              <LogIn />
-              Войти
-            </button>
-            <button className="outline" onClick={onGuest}>
-              Попробовать без аккаунта
-            </button>
-            <small className="text-center">Тренировки сохранятся только в этом браузере.</small>
-          </div>
-        ) : (
-          <div className="stack" style={{ gap: 10 }}>
-            <div className="noticeBox" role="status">
-              <b>Локальный режим</b>
-              <small>На этом адресе доступна тренировка без регистрации.</small>
-            </div>
-            <button className="primary" onClick={onGuest}>
-              Попробовать без аккаунта
-            </button>
-            <small className="text-center">Тренировки сохранятся только в этом браузере.</small>
-          </div>
-        )}
+          )}
+          <button
+            type="button"
+            className="primary grow"
+            onClick={() => (step < slides.length - 1 ? setStep(step + 1) : onFinish())}
+          >
+            {step < slides.length - 1 ? "Далее" : "Перейти к калибровке"}
+          </button>
+        </div>
       </section>
     </div>
   )
@@ -92,11 +107,13 @@ export function Welcome({
 
 export function Auth({
   back,
-  initialMode = "signin",
+  onLocalAuth,
+  initialMode = "signup",
   initialNotice = "",
   backLabel = "Назад",
 }: {
-  back: () => void
+  back?: () => void
+  onLocalAuth?: (email: string) => void
   initialMode?: "signin" | "signup"
   initialNotice?: string
   backLabel?: string
@@ -132,144 +149,146 @@ export function Auth({
   return (
     <div className="welcomeEntry">
       <section className="welcomeCard access">
-        <button className="link self-start" onClick={back}>
-          <ArrowLeft />
-          {backLabel}
-        </button>
-        <div className="stack" style={{ gap: 4 }}>
+        {back && (
+          <button className="link self-start" onClick={back}>
+            <ArrowLeft />
+            {backLabel}
+          </button>
+        )}
+        <div className="stack" style={{ gap: 6 }}>
           <img className="logo" src="/brand/ironix-logo.svg" alt="IRONIX" />
           <h1>{signup ? "Создать аккаунт" : "Вход"}</h1>
+          <p>Персональная программа тренировок, калибровка весов и контроль прогресса.</p>
         </div>
-        {cloud ? (
-          <form
-            noValidate
-            aria-busy={busy}
-            className="stack"
-            onSubmit={async (e) => {
-              e.preventDefault()
-              if (!cloud || busy) return
-              const f = new FormData(e.currentTarget),
-                email = String(f.get("email") ?? "").trim(),
-                password = String(f.get("password") ?? "")
-              setEmailError("")
-              setPasswordError("")
-              show("")
-              setUnconfirmed("")
-              let bad = false
-              if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-                setEmailError("Введите корректный адрес электронной почты.")
-                bad = true
-              }
-              if (signup && password.length < 8) {
-                setPasswordError("Пароль должен содержать не менее 8 символов.")
-                bad = true
-              } else if (!signup && !password) {
-                setPasswordError("Введите пароль.")
-                bad = true
-              }
-              if (bad) return
-              set(true)
-              try {
-                const result = signup
-                  ? await cloud.auth.signUp({
-                      email,
-                      password,
-                      options: { emailRedirectTo: location.origin + "/account" },
-                    })
-                  : await cloud.auth.signInWithPassword({ email, password })
-                if (result.error) {
-                  if (result.error.code === "email_not_confirmed") {
-                    setUnconfirmed(email)
-                    show("Подтвердите адрес по ссылке в письме.")
-                  } else if (result.error.code === "invalid_credentials") {
-                    show("Проверьте адрес и пароль.")
-                  } else {
-                    show("Не удалось выполнить запрос. Проверьте данные или попробуйте позже.")
-                  }
-                } else if (!result.data.session) {
+        <form
+          noValidate
+          aria-busy={busy}
+          className="stack"
+          onSubmit={async (e) => {
+            e.preventDefault()
+            if (busy) return
+            const f = new FormData(e.currentTarget),
+              email = String(f.get("email") ?? "").trim(),
+              password = String(f.get("password") ?? "")
+            setEmailError("")
+            setPasswordError("")
+            show("")
+            setUnconfirmed("")
+            let bad = false
+            if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+              setEmailError("Введите корректный адрес электронной почты.")
+              bad = true
+            }
+            if (signup && password.length < 8) {
+              setPasswordError("Пароль должен содержать не менее 8 символов.")
+              bad = true
+            } else if (!signup && !password) {
+              setPasswordError("Введите пароль.")
+              bad = true
+            }
+            if (bad) return
+            if (!cloud) {
+              onLocalAuth?.(email)
+              return
+            }
+            set(true)
+            try {
+              const result = signup
+                ? await cloud.auth.signUp({
+                    email,
+                    password,
+                    options: { emailRedirectTo: location.origin + "/account" },
+                  })
+                : await cloud.auth.signInWithPassword({ email, password })
+              if (result.error) {
+                if (result.error.code === "email_not_confirmed") {
                   setUnconfirmed(email)
-                  show("Проверьте почту: мы отправили ссылку для подтверждения аккаунта.")
+                  show("Подтвердите адрес по ссылке в письме.")
+                } else if (result.error.code === "invalid_credentials") {
+                  show("Проверьте адрес и пароль.")
+                } else {
+                  show("Не удалось выполнить запрос. Проверьте данные или попробуйте позже.")
                 }
-              } catch {
-                show("Нет связи. Попробуйте ещё раз.")
-              } finally {
-                set(false)
+              } else if (!result.data.session) {
+                setUnconfirmed(email)
+                show("Проверьте почту: мы отправили ссылку для подтверждения аккаунта.")
               }
-            }}
-          >
-            <div className="switcher">
-              {["Вход", "Регистрация"].map((name, i) => (
+            } catch {
+              show("Нет связи. Попробуйте ещё раз.")
+            } finally {
+              set(false)
+            }
+          }}
+        >
+          <div className="switcher">
+            {["Регистрация", "Вход"].map((name, i) => (
+              <button
+                type="button"
+                key={name}
+                disabled={busy}
+                aria-pressed={signup === (i === 0)}
+                onClick={() => {
+                  show("")
+                  setEmailError("")
+                  setPasswordError("")
+                  setUnconfirmed("")
+                  toggle(i === 0)
+                }}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+          <div className="stack" style={{ gap: 4 }}>
+            <label>
+              Электронная почта
+              <input
+                name="email"
+                type="email"
+                autoComplete="email"
+                placeholder="you@example.com"
+                aria-invalid={!!emailError}
+              />
+            </label>
+            {emailError && <span className="fieldError">{emailError}</span>}
+          </div>
+          <div className="stack" style={{ gap: 4 }}>
+            <label>
+              Пароль
+              <input
+                type="password"
+                name="password"
+                autoComplete={signup ? "new-password" : "current-password"}
+                placeholder={signup ? "Не менее 8 символов" : "Ваш пароль"}
+                aria-invalid={!!passwordError}
+              />
+            </label>
+            {passwordError && <span className="fieldError">{passwordError}</span>}
+          </div>
+          {message && (
+            <div className="noticeBox" role="status">
+              <span>{message}</span>
+              {unconfirmedEmail && (
                 <button
                   type="button"
-                  key={name}
+                  className="link self-start"
                   disabled={busy}
-                  aria-pressed={signup === !!i}
-                  onClick={() => {
-                    show("")
-                    setEmailError("")
-                    setPasswordError("")
-                    setUnconfirmed("")
-                    toggle(!!i)
-                  }}
+                  onClick={resendConfirmation}
                 >
-                  {name}
+                  Отправить письмо повторно
                 </button>
-              ))}
+              )}
             </div>
-            <div className="stack" style={{ gap: 4 }}>
-              <label>
-                Электронная почта
-                <input
-                  name="email"
-                  type="email"
-                  autoComplete="email"
-                  placeholder="you@example.com"
-                  aria-invalid={!!emailError}
-                />
-              </label>
-              {emailError && <span className="fieldError">{emailError}</span>}
-            </div>
-            <div className="stack" style={{ gap: 4 }}>
-              <label>
-                Пароль
-                <input
-                  type="password"
-                  name="password"
-                  autoComplete={signup ? "new-password" : "current-password"}
-                  placeholder={signup ? "Не менее 8 символов" : "Ваш пароль"}
-                  aria-invalid={!!passwordError}
-                />
-              </label>
-              {passwordError && <span className="fieldError">{passwordError}</span>}
-            </div>
-            {message && (
-              <div className="noticeBox" role="status">
-                <span>{message}</span>
-                {unconfirmedEmail && (
-                  <button
-                    type="button"
-                    className="link self-start"
-                    disabled={busy}
-                    onClick={resendConfirmation}
-                  >
-                    Отправить письмо повторно
-                  </button>
-                )}
-              </div>
-            )}
-            <button className="primary" disabled={busy}>
-              {busy ? "Подождите…" : signup ? "Создать аккаунт" : "Войти"}
-            </button>
-            <small>Гостевые данные хранятся отдельно и не объединяются с аккаунтом без согласия.</small>
-          </form>
-        ) : (
-          <div className="noticeBox" role="status">
-            <b>Облачный вход пока недоступен</b>
-            <small>
-              Продолжайте тренироваться без аккаунта. Записи сохранятся только в этом браузере.
+          )}
+          <button className="primary" disabled={busy}>
+            {busy ? "Подождите…" : signup ? "Создать аккаунт" : "Войти"}
+          </button>
+          {!cloud && (
+            <small className="text-center">
+              Локальный режим · данные профиля сохраняются в этом браузере.
             </small>
-          </div>
-        )}
+          )}
+        </form>
       </section>
     </div>
   )

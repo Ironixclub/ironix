@@ -14,27 +14,27 @@
 
 :root {
   color-scheme: dark;
-  --ix-bg: #0d0e10;
-  --ix-back: #141518;
-  --ix-metal: linear-gradient(110deg, #e9e2d9 1%, #cdc3b5 35%, #e3dbd0 65%, #c9bfae);
-  --ix-fine: inset 0 1px #ffffff0c, 0 6px 20px #0002;
-  --ix-silver: #c8c1b7;
-  --ix-glass: rgb(29 30 33/0.9);
-  --ix-success: #b2d4bf;
-  --ix-graph: #a6bcca;
-  --ix-panel: #1b1c20;
-  --ix-raised: #28292d;
-  --ix-text: #f5f3f0;
-  --ix-muted: #b9b7b4;
-  --ix-edge: #ffffff24;
+  --ix-bg: #000000;
+  --ix-back: #060607;
+  --ix-metal: linear-gradient(110deg, #ece5da 0%, #cfc5b6 40%, #e5ddd1 72%, #c9bfae 100%);
+  --ix-fine: inset 0 1px rgba(255, 255, 255, 0.05);
+  --ix-silver: #a1a1aa;
+  --ix-glass: rgba(14, 14, 16, 0.88);
+  --ix-success: #a3d9b5;
+  --ix-graph: #d4d4d8;
+  --ix-panel: #0e0e10;
+  --ix-raised: #17171a;
+  --ix-text: #ffffff;
+  --ix-muted: #98989f;
+  --ix-edge: rgba(255, 255, 255, 0.13);
   --ix-accent: #ddd3c4;
-  --ix-surface: #1d1e21;
-  --ix-time: #ead7ad;
+  --ix-surface: #0e0e10;
+  --ix-time: #ffffff;
   --ix-frost: var(--ix-panel);
-  --ix-highlight: #393632;
+  --ix-highlight: rgba(255, 255, 255, 0.12);
   --fg: var(--ix-text);
   --muted: var(--ix-muted);
-  --ti: var(--ix-accent);
+  --ti: #d4d4d8;
   --edge: var(--ix-edge);
   --panel: var(--ix-panel);
   --radius: 20px;
@@ -376,9 +376,9 @@ main.shell.activeMain {
 }
 
 .secondary {
-  background: var(--ix-raised);
+  background: transparent;
   color: var(--color-ink);
-  border: none;
+  border: 1px solid rgba(255, 255, 255, 0.22);
   border-radius: var(--radius-buttons);
   min-height: 44px;
   padding: 8px 16px;
@@ -388,16 +388,17 @@ main.shell.activeMain {
 }
 
 .secondary:hover:not(:disabled) {
-  background: #2c3036;
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.34);
 }
 
 .outline:not(:focus-visible) {
   outline: none;
 }
 .outline {
-  background: var(--color-paper);
+  background: transparent;
   color: var(--color-ink);
-  border: none;
+  border: 1px solid rgba(255, 255, 255, 0.2);
   border-radius: var(--radius-buttons);
   min-height: 44px;
   padding: 6px 14px;
@@ -406,13 +407,14 @@ main.shell.activeMain {
 }
 
 .outline:hover:not(:disabled) {
-  background: var(--color-surface-alt);
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.32);
 }
 
 .chip {
   background: var(--color-paper);
   color: var(--color-ink);
-  border: none;
+  border: 1px solid var(--ix-edge);
   border-radius: var(--radius-badges);
   min-height: 44px;
   padding: 5px 12px;
@@ -422,14 +424,14 @@ main.shell.activeMain {
 }
 
 .chip:hover:not(:disabled, .on, .dangerOn, [aria-pressed="true"]) {
-  background: var(--color-canvas);
+  background: var(--color-surface-alt);
 }
 
 .chip.on,
 .chip[aria-pressed="true"] {
-  background: var(--ix-highlight);
-  color: var(--fg);
-  color: var(--ix-accent);
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.42);
+  color: #ffffff;
 }
 
 .chip.dangerOn {
@@ -444,7 +446,7 @@ main.shell.activeMain {
   text-align: left;
   background: var(--color-paper);
   color: var(--color-ink);
-  border: none;
+  border: 1px solid var(--ix-edge);
   border-radius: var(--radius-buttons);
   min-height: 48px;
   padding: 12px 16px;
@@ -458,9 +460,9 @@ main.shell.activeMain {
 
 .option.on,
 .option[aria-pressed="true"] {
-  background: var(--ix-highlight);
-  color: var(--fg);
-  color: var(--ix-accent);
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.42);
+  color: #ffffff;
 }
 
 .option.on b,
@@ -1839,9 +1841,9 @@ summary {
 }
 
 .choiceRail button[aria-pressed="true"] {
-  background: var(--ix-highlight);
-  color: var(--fg);
-  color: var(--ix-accent);
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.42);
+  color: #ffffff;
 }
 
 .feedback {
@@ -1870,9 +1872,9 @@ summary {
 }
 
 .feedback > div button[aria-pressed="true"] {
-  background: var(--ix-highlight);
-  color: var(--fg);
-  color: var(--ix-accent);
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.42);
+  color: #ffffff;
 }
 
 .stableCheck {
@@ -2153,6 +2155,7 @@ summary {
   color: var(--fg);
   background: transparent !important;
   border: none !important;
+  outline: none !important;
   padding-inline: 4px !important;
 }
 
@@ -2646,8 +2649,8 @@ summary {
   grid-template-columns: minmax(0, 1fr);
 }
 .dayIntake {
-  background: linear-gradient(152deg, #ffffff0c, transparent 55%), var(--panel);
-  border-color: #ffffff27;
+  background: var(--panel);
+  border: 1px solid var(--edge);
   gap: 20px;
 }
 .foodDays > div,
@@ -2805,7 +2808,7 @@ summary {
   color: var(--muted);
 }
 .mealBasis [aria-pressed="true"] {
-  background: #33312f;
+  background: rgba(255, 255, 255, 0.14);
   color: var(--fg);
 }
 @media (min-width: 760px) {

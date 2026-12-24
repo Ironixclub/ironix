@@ -10,6 +10,7 @@ import {
   generate,
   formatChoice,
   exampleWeek,
+  missedRecentPlan,
   repeatDue,
   repeatPlan,
   recoveryReason,
@@ -17,6 +18,7 @@ import {
   target,
 } from "../lib/program"
 import {
+  autoPauseStaleDraft,
   correctSet,
   totals,
   createWorkout,
@@ -25,6 +27,7 @@ import {
   entryIssue,
   comparison,
   stepValue,
+  remainingWorkoutMs,
   resizeWorkingSets,
   peak,
   movement,
@@ -151,7 +154,8 @@ test("calibration respects equipment, focus, preferred style, and blocked muscle
   }
   const first = calibration(p, today, data)
   assert.equal(first.ids[0], "dbbench")
-  assert.equal(first.ids.length, 3)
+  assert.equal(first.ids.length, 8)
+  assert.equal(first.target.sets, 2)
   assert.equal(first.target.rir, 3)
   const w = createWorkout(data, today, first)
   assert.equal(w.planned, undefined)
@@ -910,4 +914,82 @@ test("each motion has a local poster, video and original offline atlas", async (
     ready.sort(),
     ["bench", "legs", "pulldown", "row", "dbbench", "curl", "lateral"].sort(),
   )
+})
+
+test("stale unfinished workout auto-pauses instead of accumulating multi-day hours, and dual timers track remaining time", () => {
+  const data = fixture()
+  const plan = generate(athlete, today, data)[0]
+  const w = createWorkout(data, today, plan, false, 60)
+  assert.equal(w.plannedMinutes, 60)
+  const tenMinLater = w.started + 10 * 60000
+  assert.equal(elapsedWorkoutMs(w, tenMinLater), 10 * 60000)
+  assert.equal(remainingWorkoutMs(w, tenMinLater), 50 * 60000)
+
+  // Simulate closing the app at +12 min and returning 52 hours later
+  const activeUntil = w.started + 12 * 60000
+  const abandoned = { ...w, lastActiveAt: activeUntil }
+  const twoDaysLater = w.started + 52 * 3600000
+  const paused = autoPauseStaleDraft(abandoned, add(today, 2), twoDaysLater)
+  assert.equal(paused.autoPaused, true)
+  assert.equal(paused.pausedAt, activeUntil)
+  assert.equal(elapsedWorkoutMs(paused, twoDaysLater), 12 * 60000)
+
+  // Resuming continues cleanly from 12 min
+  const resumed = resumeWorkout(paused, twoDaysLater)
+  assert.equal(resumed.autoPaused, undefined)
+  assert.equal(elapsedWorkoutMs(resumed, twoDaysLater + 3 * 60000), 15 * 60000)
+  assert.equal(remainingWorkoutMs(resumed, twoDaysLater + 3 * 60000), 45 * 60000)
+})
+
+test("rescheduling a missed workout moves the slot, preserves exercises, and protects streak", () => {
+  const friday = "2026-12-18"
+  const saturday = "2026-12-19"
+  const p = { ...athlete, start: "2026-12-14", days: [0, 2, 4] } // Mon, Wed, Fri
+  const data: Data = {
+    settings: { profile: p, archive: [], pauses: [] },
+    history: [logged("2026-12-16"), logged("2026-12-14")],
+    measurements: [],
+    approvals: [],
+  }
+  const missed = missedRecentPlan(data, saturday)
+  assert.ok(missed)
+  assert.equal(missed.date, friday)
+
+  // Move Friday's session to Saturday
+  data.settings!.rescheduled = { [friday]: saturday }
+  const block = generate(p, saturday, data)
+  const moved = block.find((d) => d.date === saturday)
+  assert.ok(moved)
+  assert.equal(moved.originalDate, friday)
+  assert.deepEqual(moved.ids, missed.ids)
+  assert.equal(missedRecentPlan(data, saturday), undefined)
+  // Moving Friday to Saturday preserves streak (no miss on Friday)
+  assert.equal(streak(data, saturday), 2)
+  assert.equal(recoveryReason(data, saturday), "")
+  // Completing the moved session on Saturday advances streak to 3
+  data.history.unshift(logged(saturday))
+  assert.equal(streak(data, saturday), 3)
+})
+
+test("onboarding choices (goal, level, days, focus, gear, minutes, format) all affect the generated program", () => {
+  const data = fixture()
+  const base = { ...athlete, name: "Тест", days: [0, 2, 4], minutes: 60 }
+  const strength = generate({ ...base, goal: 1, level: 1 }, today, data)[0]
+  const hypertrophy = generate({ ...base, goal: 0, level: 1 }, today, data)[0]
+  assert.notEqual(strength.target.low, hypertrophy.target.low)
+
+  const beginner = generate({ ...base, level: 0 }, today, data)[0]
+  const advanced = generate({ ...base, level: 2 }, today, data)[0]
+  assert.notEqual(beginner.target.sets, advanced.target.sets)
+
+  const chestFocus = generate({ ...base, focus: ["chest"] }, today, data)[0]
+  const backFocus = generate({ ...base, focus: ["back"] }, today, data)[0]
+  assert.notDeepEqual(chestFocus.ids, backFocus.ids)
+
+  const bwOnly = generate({ ...base, gear: [14] }, today, data)[0]
+  assert.ok(bwOnly.ids.every((id) => exercise(id).equipment.includes(14)))
+
+  const shortSess = generate({ ...base, minutes: 30 }, today, data)[0]
+  const longSess = generate({ ...base, minutes: 90 }, today, data)[0]
+  assert.ok(shortSess.ids.length < longSess.ids.length)
 })

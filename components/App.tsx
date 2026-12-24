@@ -6,7 +6,6 @@ import {
   hasConfiguredPlan,
   iso,
   mergeMeasurement,
-  regions,
   starter,
   type Data,
   type Measurement,
@@ -27,27 +26,34 @@ import {
   decodeSnapshot,
   hasGuestChoice,
   read,
+  readLocalAccount,
   readSetupDraft,
+  readTourSeen,
   save,
+  saveLocalAccount,
   saveSetupDraft,
-  setGuestChoice,
+  saveTourSeen,
   sync,
   SyncError,
   update,
   type Store,
 } from "@/lib/storage"
 import {
-  calibration,
   countsAsSession,
   generate,
   isPaused,
-  recoveryReason,
   repeatDue,
   repeatPlan,
   scheduled,
   streak,
 } from "@/lib/program"
-import { approvalRecordKey, createWorkout, fatiguePreview, resumeWorkout, total } from "@/lib/training"
+import {
+  approvalRecordKey,
+  autoPauseStaleDraft,
+  createWorkout,
+  resumeWorkout,
+  total,
+} from "@/lib/training"
 import { clubEnabled } from "@/lib/club"
 import { Home, Plans, type Screen } from "./Home"
 import { Nutrition } from "./Nutrition"
@@ -56,16 +62,21 @@ import { Modal, Library, type LibraryState } from "./Shared"
 import { Setup } from "./Setup"
 import { Active } from "./Active"
 import { Progress, Report, type ProgressFilters } from "./Progress"
-import { Auth, ProfilePage, Welcome } from "./Account"
+import { Auth, ProfilePage, Tour } from "./Account"
 import { Club } from "./Club"
-
-import { Navigation, MiniPlayer, Countdown } from "./Navigation"
-import { Workouts, TemplateEditor, asPlan, planKey, resolveTemplate } from "./Workouts"
+import { Navigation, Countdown } from "./Navigation"
+import {
+  Workouts,
+  TemplateEditor,
+  PreWorkoutModal,
+  asPlan,
+  planKey,
+  resolveTemplate,
+} from "./Workouts"
 
 type Identity = { id: string; email: string }
 type BootState =
   | { kind: "booting" }
-  | { kind: "welcome" }
   | { kind: "auth"; mode: "signin" | "signup"; notice: string }
   | { kind: "session"; user: Identity }
 
@@ -81,6 +92,21 @@ export function App({ account = false }: { account?: boolean }) {
         .catch(() => {})
     }
 
+    const viewport = window.visualViewport
+    const fitViewport = () => {
+      if (!viewport || viewport.scale !== 1) return
+      const root = document.documentElement.style
+      root.setProperty("--visible-height", viewport.height + "px")
+      root.setProperty(
+        "--keyboard",
+        Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop) + "px",
+      )
+      root.setProperty("--visual-top", viewport.offsetTop + "px")
+    }
+    fitViewport()
+    viewport?.addEventListener("resize", fitViewport)
+    viewport?.addEventListener("scroll", fitViewport)
+
     let urlNotice = ""
     if (account && typeof window !== "undefined") {
       const search = new URLSearchParams(window.location.search)
@@ -94,18 +120,24 @@ export function App({ account = false }: { account?: boolean }) {
     }
 
     const resolveUnauthenticated = () => {
-      if (hasGuestChoice()) {
-        setBoot({ kind: "session", user: { id: "guest", email: "" } })
-      } else if (account && cloud) {
-        setBoot({ kind: "auth", mode: "signin", notice: urlNotice })
+      const localAcc = readLocalAccount()
+      if (!cloud && (localAcc || hasGuestChoice())) {
+        setBoot({ kind: "session", user: { id: "guest", email: localAcc?.email ?? "" } })
       } else {
-        setBoot({ kind: "welcome" })
+        setBoot({
+          kind: "auth",
+          mode: account ? "signin" : "signup",
+          notice: urlNotice,
+        })
       }
     }
 
     if (!cloud) {
       queueMicrotask(resolveUnauthenticated)
-      return
+      return () => {
+        viewport?.removeEventListener("resize", fitViewport)
+        viewport?.removeEventListener("scroll", fitViewport)
+      }
     }
 
     let active = true
@@ -117,7 +149,7 @@ export function App({ account = false }: { account?: boolean }) {
           user: { id: session.user.id, email: session.user.email ?? "" },
         })
       } else if (event === "SIGNED_OUT") {
-        setBoot({ kind: "welcome" })
+        setBoot({ kind: "auth", mode: "signup", notice: "" })
       } else {
         resolveUnauthenticated()
       }
@@ -125,6 +157,8 @@ export function App({ account = false }: { account?: boolean }) {
     return () => {
       active = false
       data.subscription.unsubscribe()
+      viewport?.removeEventListener("resize", fitViewport)
+      viewport?.removeEventListener("scroll", fitViewport)
     }
   }, [account])
 
@@ -136,27 +170,15 @@ export function App({ account = false }: { account?: boolean }) {
     )
   }
 
-  if (boot.kind === "welcome") {
-    return (
-      <Welcome
-        cloudAvailable={Boolean(cloud)}
-        onSignup={() => setBoot({ kind: "auth", mode: "signup", notice: "" })}
-        onLogin={() => setBoot({ kind: "auth", mode: "signin", notice: "" })}
-        onGuest={() => {
-          setGuestChoice(true)
-          setBoot({ kind: "session", user: { id: "guest", email: "" } })
-        }}
-      />
-    )
-  }
-
   if (boot.kind === "auth") {
     return (
       <Auth
         initialMode={boot.mode}
         initialNotice={boot.notice}
-        backLabel="Назад"
-        back={() => setBoot({ kind: "welcome" })}
+        onLocalAuth={(email) => {
+          saveLocalAccount(email)
+          setBoot({ kind: "session", user: { id: "guest", email } })
+        }}
       />
     )
   }
@@ -166,7 +188,7 @@ export function App({ account = false }: { account?: boolean }) {
       key={boot.user.id}
       user={boot.user}
       account={account}
-      onResetToWelcome={() => setBoot({ kind: "welcome" })}
+      onResetToAuth={() => setBoot({ kind: "auth", mode: "signup", notice: "" })}
     />
   )
 }
@@ -174,24 +196,44 @@ export function App({ account = false }: { account?: boolean }) {
 function Session({
   user: { id, email },
   account,
-  onResetToWelcome,
+  onResetToAuth,
 }: {
   user: Identity
   account: boolean
-  onResetToWelcome: () => void
+  onResetToAuth: () => void
 }) {
   const guest = id === "guest"
   const [today, day] = useState(() => iso())
+  const [store, render] = useState<Store>(() => {
+    const loaded = read(id, today)
+    if (loaded.draft) {
+      const checked = autoPauseStaleDraft(loaded.draft, today)
+      if (checked !== loaded.draft) {
+        const next = { ...loaded, draft: checked }
+        try {
+          save(id, next)
+        } catch {
+          /* ignore */
+        }
+        return next
+      }
+    }
+    return loaded
+  })
+  const current = useRef(store)
+  const configured = hasConfiguredPlan(store.data)
+  const [showTour, setShowTour] = useState(() => !configured && !readTourSeen(id))
   const [screen, setScreen] = useState<Screen>(() => {
     if (account && guest && cloud) return "auth"
     if (readSetupDraft(id)?.open) return "setup"
+    if (!configured && readTourSeen(id)) return "setup"
     return "home"
   })
   const [templates, setTemplates] = useState(() => readTemplates(id))
   const [units, setUnits] = useState(() => readUnits(id))
   const [editorError, templateWarning] = useState("")
   const [editor, editTemplate] = useState<Template>()
-  const [launch, countdown] = useState<{ plan?: Plan; light: boolean }>()
+  const [launch, countdown] = useState<{ plan?: Plan; light: boolean; minutes: number }>()
   const [metric, showMetric] = useState<"time" | "volume" | "week">()
   const [selectedDay, selectDay] = useState<string>()
   const [weekDate, setWeekDate] = useState<string>()
@@ -202,6 +244,7 @@ function Session({
   const positions = useRef<Partial<Record<Screen, number>>>({})
   const header = useRef<HTMLElement>(null)
   const [friends, enableFriends] = useState(false)
+
   useEffect(() => {
     const service = cloud
     if (!clubEnabled || !service || guest) return
@@ -220,11 +263,10 @@ function Session({
       .catch(() => {})
     return () => controller.abort()
   }, [guest, id])
+
   const [profileOverlay, setProfileOverlay] = useState(false)
-  const [ready, ask] = useState<{ plan?: Plan; areas?: string[]; state?: "tired" | "rest" | "pain" }>()
+  const [prep, setPrep] = useState<{ plan?: Plan } | null>(null)
   const [conflictPlan, setConflictPlan] = useState<{ plan?: Plan } | null>(null)
-  const [store, render] = useState<Store>(() => read(id, today))
-  const current = useRef(store)
   const unsaved = useRef(false)
   const syncRunner = useRef<(() => Promise<void>) | null>(null)
   const [error, warn] = useState(""),
@@ -236,7 +278,7 @@ function Session({
     [origin, from] = useState<Screen>("home")
 
   const { data, draft } = store
-  const configured = hasConfiguredPlan(data)
+  const lockedUntilCalibration = !configured || !!data.settings?.needsCalibration
 
   const commit = useCallback(
     (next: Store) => {
@@ -254,21 +296,31 @@ function Session({
     [id],
   )
 
-  function change(part: Partial<Store>) {
-    const next = update(current.current, { ...current.current, ...part }, id)
-    commit(next)
-    if (!guest && next.pending.length) {
-      setSyncState("pending")
-    }
-  }
+  const change = useCallback(
+    (part: Partial<Store>) => {
+      const next = update(current.current, { ...current.current, ...part }, id)
+      commit(next)
+      if (!guest && next.pending.length) {
+        setSyncState("pending")
+      }
+    },
+    [commit, guest, id],
+  )
 
-  function patch(part: Partial<Data>) {
-    change({ data: { ...current.current.data, ...part } })
-  }
+  const patch = useCallback(
+    (part: Partial<Data>) => {
+      change({ data: { ...current.current.data, ...part } })
+    },
+    [change],
+  )
 
   function go(s: Screen, back = false) {
     if (s === "profile") {
       setProfileOverlay(true)
+      return
+    }
+    if (s === "progress" && lockedUntilCalibration) {
+      setScreen("home")
       return
     }
     if (s === screen) {
@@ -286,6 +338,7 @@ function Session({
     }
     setScreen(s)
   }
+
   useLayoutEffect(() => {
     window.scrollTo(0, launch ? 0 : (positions.current[screen] ?? 0))
     const compact = () => header.current?.classList.toggle("compact", window.scrollY > 48)
@@ -293,6 +346,7 @@ function Session({
     window.addEventListener("scroll", compact, { passive: true })
     return () => window.removeEventListener("scroll", compact)
   }, [screen, launch])
+
   function storeTemplates(next: Template[]) {
     try {
       saveLocal(id, "templates", next)
@@ -305,9 +359,23 @@ function Session({
   }
 
   useEffect(() => {
-    function retrySave() {
-      if (document.visibilityState === "hidden" && unsaved.current) commit(current.current)
+    function handleVisibility() {
+      const d = current.current.draft
+      if (document.visibilityState === "hidden") {
+        if (d && !d.pausedAt && !d.end) {
+          commit({ ...current.current, draft: { ...d, lastActiveAt: Date.now() } })
+        } else if (unsaved.current) {
+          commit(current.current)
+        }
+      } else if (d && !d.pausedAt && !d.end) {
+        const nowToday = iso()
+        const checked = autoPauseStaleDraft(d, nowToday)
+        if (checked !== d) {
+          commit({ ...current.current, draft: checked })
+        }
+      }
     }
+
     let busy = false,
       stopped = false
 
@@ -321,7 +389,13 @@ function Session({
     }
 
     async function refresh() {
-      day(iso())
+      const nowToday = iso()
+      day(nowToday)
+      const d = current.current.draft
+      if (d && !d.pausedAt && !d.end) {
+        const checked = autoPauseStaleDraft(d, nowToday)
+        if (checked !== d) commit({ ...current.current, draft: checked })
+      }
       if (busy || guest || stopped) return
       busy = true
       setSyncState("syncing")
@@ -349,7 +423,8 @@ function Session({
       else day(iso())
     }, 30000)
 
-    document.addEventListener("visibilitychange", retrySave)
+    document.addEventListener("visibilitychange", handleVisibility)
+    window.addEventListener("pagehide", handleVisibility)
     window.addEventListener("storage", reload)
     window.addEventListener("online", refresh)
     window.addEventListener("focus", refresh)
@@ -357,7 +432,8 @@ function Session({
       stopped = true
       syncRunner.current = null
       clearInterval(timer)
-      document.removeEventListener("visibilitychange", retrySave)
+      document.removeEventListener("visibilitychange", handleVisibility)
+      window.removeEventListener("pagehide", handleVisibility)
       window.removeEventListener("storage", reload)
       window.removeEventListener("online", refresh)
       window.removeEventListener("focus", refresh)
@@ -382,17 +458,17 @@ function Session({
   }
 
   function start(plan?: Plan) {
-    if (draft) {
+    if (current.current.draft) {
       setConflictPlan({ plan })
       return
     }
-    ask({ plan: plan && plan.date !== today ? { ...plan, unscheduled: true } : plan })
+    setPrep({ plan: plan && plan.date !== today && !plan.calibration ? { ...plan, unscheduled: true } : plan })
   }
 
-  function begin(plan?: Plan, light = false) {
-    ask(undefined)
+  function begin(plan: Plan | undefined, light: boolean, minutes: number) {
+    setPrep(null)
     positions.current[screen] = window.scrollY
-    countdown({ plan, light })
+    countdown({ plan, light, minutes })
   }
 
   function report(w: Workout) {
@@ -401,107 +477,103 @@ function Session({
     go("report")
   }
 
-  function finish() {
-    if (!draft) return
+  function settleAndSaveDraft(curDraft: Workout, curData: Data): { w: Workout; nextData: Data } {
     const now = Date.now()
-    const settled = draft.pausedAt !== undefined ? resumeWorkout(draft, now) : draft
+    const settled = curDraft.pausedAt !== undefined ? resumeWorkout(curDraft, now) : curDraft
     const w: Workout = {
       ...settled,
       entry: undefined,
       resting: undefined,
       pausedAt: undefined,
+      autoPaused: undefined,
       restPausedMs: undefined,
       end: now,
       restEnd: 0,
       items: settled.items.filter((m) => m.pain || m.sets.some((s) => s.done)),
     }
-    change({
-      draft: undefined,
-      data: {
-        ...data,
-        settings:
-          w.calibration && !w.repeat && data.settings
-            ? {
-                ...data.settings,
-                needsCalibration: false,
-                profile: { ...data.settings.profile, start: add(today, 1) },
-              }
-            : data.settings,
-        history: [w, ...data.history.filter((x) => x.id !== w.id)],
-      },
-    })
+    const nextData: Data = {
+      ...curData,
+      settings:
+        w.calibration && !w.repeat && curData.settings
+          ? {
+              ...curData.settings,
+              needsCalibration: false,
+              profile: { ...curData.settings.profile, start: add(today, 1) },
+            }
+          : curData.settings,
+      history: [w, ...curData.history.filter((x) => x.id !== w.id)],
+    }
+    return { w, nextData }
+  }
+
+  function finish() {
+    const curDraft = current.current.draft
+    if (!curDraft) return
+    const { w, nextData } = settleAndSaveDraft(curDraft, current.current.data)
+    change({ draft: undefined, data: nextData })
     report(w)
   }
 
   function finishAndStartNext(nextPlan?: Plan) {
-    if (!draft) return
-    const doneSets = total(draft).sets
-    let nextData = data
-    if (doneSets > 0) {
-      const now = Date.now()
-      const settled = draft.pausedAt !== undefined ? resumeWorkout(draft, now) : draft
-      const w: Workout = {
-        ...settled,
-        entry: undefined,
-        resting: undefined,
-        pausedAt: undefined,
-        restPausedMs: undefined,
-        end: now,
-        restEnd: 0,
-        items: settled.items.filter((m) => m.pain || m.sets.some((s) => s.done)),
-      }
-      nextData = {
-        ...data,
-        history: [w, ...data.history.filter((x) => x.id !== w.id)],
-      }
-    }
+    const curDraft = current.current.draft
+    if (!curDraft) return
+    const doneSets = total(curDraft).sets
+    const nextData =
+      doneSets > 0 ? settleAndSaveDraft(curDraft, current.current.data).nextData : current.current.data
     change({ draft: undefined, data: nextData })
     setConflictPlan(null)
-    ask({ plan: nextPlan })
+    setPrep({ plan: nextPlan })
   }
 
   function discardAndStartNext(nextPlan?: Plan) {
     change({ draft: undefined })
     setConflictPlan(null)
-    ask({ plan: nextPlan })
+    setPrep({ plan: nextPlan })
   }
 
   function saveDraft(w?: Workout) {
-    const settings = data.settings,
+    const stamped =
+      w && w.pausedAt === undefined && w.end === undefined
+        ? { ...w, lastActiveAt: Date.now() }
+        : w
+    const curData = current.current.data
+    const settings = curData.settings,
       blocked = settings?.blocked ?? []
-    const pain = w?.items.filter((m) => m.pain && !blocked.includes(m.id)).map((m) => m.id)
+    const pain = stamped?.items.filter((m) => m.pain && !blocked.includes(m.id)).map((m) => m.id)
     if (pain?.length)
       change({
-        draft: w,
+        draft: stamped,
         data: {
-          ...data,
+          ...curData,
           settings: {
             ...(settings ?? { profile: starter(today), archive: [], pauses: [] }),
             blocked: [...blocked, ...pain],
           },
         },
       })
-    else change({ draft: w })
+    else change({ draft: stamped })
   }
 
   function measure(m: Measurement) {
-    return mergeMeasurement(data.measurements, m)
+    return mergeMeasurement(current.current.data.measurements, m)
   }
 
   function setup(p: Profile, mode: "gradual" | "dedicated", bodyFat?: number) {
     selectDay(today)
-    const s = data.settings,
+    const curData = current.current.data
+    const s = curData.settings,
+      wasConfigured = hasConfiguredPlan(curData),
       archive =
-        s && configured
+        s && wasConfigured
           ? [
               ...s.archive,
               ...scheduled(s.profile, s.profile.start, add(today, -1)).filter(
-                (d) => data.history.some((w) => w.planned === d) || countsAsSession(data, d),
+                (d) => curData.history.some((w) => w.planned === d) || countsAsSession(curData, d),
               ),
             ]
           : (s?.archive ?? [])
     const nextData: Data = {
-      ...data,
+      ...curData,
       settings: {
         ...s,
         profile: p,
@@ -512,38 +584,33 @@ function Session({
         pauses: s?.pauses ?? [],
       },
       measurements:
-        !configured || p.weight !== profile?.weight || bodyFat !== undefined
+        !wasConfigured || p.weight !== s?.profile.weight || bodyFat !== undefined
           ? measure({
               date: today,
-              ...(!configured || p.weight !== profile?.weight ? { weight: p.weight } : {}),
+              ...(!wasConfigured || p.weight !== s?.profile.weight ? { weight: p.weight } : {}),
               ...(bodyFat !== undefined ? { bodyFat } : {}),
             })
-          : data.measurements,
+          : curData.measurements,
     }
     change({ data: nextData })
     clearSetupDraft(id)
-    if (mode === "dedicated") {
-      const cal = calibration(p, today, nextData)
-      if (cal.ids.length && !draft) {
-        ask({ plan: cal })
-      }
-    }
     go("home")
   }
 
   function pauseProgram() {
-    if (!data.settings || !configured) return
-    const pauses = [...data.settings.pauses],
+    const s = current.current.data.settings
+    if (!s || !hasConfiguredPlan(current.current.data)) return
+    const pauses = [...s.pauses],
       a = pauses.at(-1)
     if (a && !a.to) {
       pauses.pop()
       if (a.from < today) pauses.push({ ...a, to: add(today, -1) })
     } else pauses.push({ from: today })
-    patch({ settings: { ...data.settings, pauses } })
+    patch({ settings: { ...s, pauses } })
   }
 
   function saveStations(stations: Station[], defaultStations?: Record<string, string>) {
-    const s = data.settings ?? {
+    const s = current.current.data.settings ?? {
       profile: starter(today),
       archive: [],
       pauses: [],
@@ -558,15 +625,29 @@ function Session({
   }
 
   function savePlanOverride(date: string, override?: PlanOverride) {
-    if (!data.settings) return
-    const next = { ...(data.settings.planOverrides ?? {}) }
+    const s = current.current.data.settings
+    if (!s) return
+    const next = { ...(s.planOverrides ?? {}) }
     if (override) next[date] = override
     else delete next[date]
-    patch({ settings: { ...data.settings, planOverrides: next } })
+    patch({ settings: { ...s, planOverrides: next } })
+  }
+
+  function reschedulePlan(originalDate: string, targetDate?: string) {
+    const s = current.current.data.settings
+    if (!s) return
+    const next = { ...(s.rescheduled ?? {}) }
+    if (targetDate && targetDate !== originalDate) next[originalDate] = targetDate
+    else delete next[originalDate]
+    patch({ settings: { ...s, rescheduled: next } })
   }
 
   async function logout() {
-    if (!cloud) return
+    if (!cloud) {
+      clearDeviceCache(id)
+      onResetToAuth()
+      return
+    }
     const { error } = await cloud.auth.signOut({ scope: "local" })
     if (error) warn("Не удалось завершить сеанс. Повторите позже.")
   }
@@ -577,7 +658,7 @@ function Session({
     setTemplates([])
     setUnits("kg")
     if (guest) {
-      onResetToWelcome()
+      onResetToAuth()
     } else {
       const fresh = { data: { history: [], measurements: [], approvals: [] }, pending: [] }
       current.current = fresh
@@ -608,6 +689,7 @@ function Session({
     selectedDay: selectedDay ?? today,
     selectDay,
     openMetric: (value: "volume" | "time" | "week", date: string) => {
+      if (lockedUntilCalibration) return
       keepProgress(undefined)
       setWeekDate(date)
       positions.current.progress = 0
@@ -619,17 +701,22 @@ function Session({
     plans,
     draft,
     configured,
+    lockedUntilCalibration,
     go,
     start,
     report,
     pauseProgram,
     saveStations,
     savePlanOverride,
-    postpone: () =>
-      data.settings && patch({ settings: { ...data.settings, remindAfter: add(today, 7) } }),
-    skipCalibration: () =>
-      data.settings &&
-      patch({ settings: { ...data.settings, needsCalibration: false, calibrationMode: "gradual" } }),
+    reschedulePlan,
+    postpone: () => {
+      const s = current.current.data.settings
+      if (s) patch({ settings: { ...s, remindAfter: add(today, 7) } })
+    },
+    skipCalibration: () => {
+      const s = current.current.data.settings
+      if (s) patch({ settings: { ...s, needsCalibration: false, calibrationMode: "gradual" } })
+    },
     review:
       configured && profile && !draft && repeatDue(data, today)
         ? repeatPlan(profile, today, data)
@@ -640,17 +727,41 @@ function Session({
   const view = needsInitialSync
     ? "loading"
     : screen === "active" && !draft
-      ? "home"
-      : screen === "club" && !friends
+      ? "workouts"
+      : screen === "progress" && lockedUntilCalibration
         ? "home"
-        : screen
+        : screen === "club" && !friends
+          ? "home"
+          : screen
 
   const isFocus = view === "active" || view === "setup" || view === "auth" || view === "loading"
   const w = data.history.find((x) => x.id === result)
-  const realStreak = configured ? streak(data, today) : 0
+  const realStreak = configured && !lockedUntilCalibration ? streak(data, today) : 0
+
+  if (showTour) {
+    return (
+      <Tour
+        onFinish={() => {
+          saveTourSeen(id)
+          setShowTour(false)
+          if (!configured) setScreen("setup")
+        }}
+      />
+    )
+  }
 
   if (view === "auth") {
-    return <Auth back={() => go("home")} backLabel="В локальный режим" initialMode="signin" />
+    return (
+      <Auth
+        back={() => go("home")}
+        backLabel="Назад"
+        initialMode="signin"
+        onLocalAuth={(nextEmail) => {
+          saveLocalAccount(nextEmail)
+          go("home")
+        }}
+      />
+    )
   }
 
   if (launch)
@@ -664,14 +775,23 @@ function Session({
             setConflictPlan({ plan: launch.plan })
             return
           }
-          change({ draft: createWorkout(current.current.data, today, launch.plan, launch.light) })
+          change({
+            draft: createWorkout(
+              current.current.data,
+              today,
+              launch.plan,
+              launch.light,
+              launch.minutes,
+            ),
+          })
           positions.current.active = 0
           setScreen("active")
         }}
       />
     )
+
   return (
-    <div className={(isFocus ? "appFrame focusMode" : "appFrame") + (draft ? " hasDraft" : "")}>
+    <div className={isFocus ? "appFrame focusMode" : "appFrame"}>
       <div>
         {view !== "active" && (
           <header ref={header} className={isFocus ? "simpleHeader" : "appHeader"}>
@@ -679,7 +799,7 @@ function Session({
               {view === "setup" || view === "home" ? (
                 <img className="logo" src="/brand/ironix-logo.svg" alt="IRONIX" />
               ) : view === "workouts" || view === "club" ? (
-                <h1>{view === "workouts" ? "Тренировки" : "Друзья"}</h1>
+                <h1>{view === "workouts" ? "Тренировка" : "Друзья"}</h1>
               ) : (
                 <button
                   className="circle"
@@ -692,7 +812,7 @@ function Session({
                 </button>
               )}
               <div className="headerActions">
-                {configured && view === "home" && (
+                {configured && !lockedUntilCalibration && view === "home" && (
                   <button
                     className="chain"
                     onClick={() => go("progress")}
@@ -783,10 +903,18 @@ function Session({
             )}
 
             {view === "home" && <Home key={today} {...props} hasSetupDraft={!!readSetupDraft(id)} />}
-            {view === "workouts" && <Workouts {...props} plans={generated} templates={templates} />}
+            {view === "workouts" && (
+              <Workouts
+                {...props}
+                plans={generated}
+                templates={templates}
+                discardDraft={() => change({ draft: undefined })}
+                finishDraft={finish}
+              />
+            )}
             {view === "library" && (
               <>
-                <h1 className="libraryHeading">Упражнения</h1>
+                <h1 className="libraryHeading">Гайды упражнений</h1>
                 <Library data={data} initial={filters} remember={remember} />
               </>
             )}
@@ -815,7 +943,6 @@ function Session({
                 save={setup}
                 cancel={() => {
                   go("home")
-                  if (!configured) setProfileOverlay(true)
                 }}
               />
             )}
@@ -826,7 +953,7 @@ function Session({
                 save={saveDraft}
                 saveStations={saveStations}
                 finish={finish}
-                back={() => go("home")}
+                back={() => go("workouts")}
               />
             )}
             {view === "progress" && (
@@ -836,15 +963,16 @@ function Session({
                 initial={progressFilters}
                 remember={keepProgress}
                 {...props}
-                measure={(m) =>
+                measure={(m) => {
+                  const curS = current.current.data.settings
                   patch({
                     measurements: measure(m),
                     settings:
-                      m.date === today && m.weight && data.settings && configured && profile
-                        ? { ...data.settings, profile: { ...profile, weight: m.weight } }
-                        : data.settings,
+                      m.date === today && m.weight && curS && hasConfiguredPlan(current.current.data)
+                        ? { ...curS, profile: { ...curS.profile, weight: m.weight } }
+                        : curS,
                   })
-                }
+                }}
               />
             )}
             {view === "report" && w && (
@@ -853,13 +981,19 @@ function Session({
                 w={w}
                 openPlan={() => go("plan")}
                 correct={(updated) =>
-                  patch({ history: data.history.map((x) => (x.id === updated.id ? updated : x)) })
+                  patch({
+                    history: current.current.data.history.map((x) =>
+                      x.id === updated.id ? updated : x,
+                    ),
+                  })
                 }
                 approve={(a) =>
                   patch({
                     approvals: [
                       a,
-                      ...data.approvals.filter((x) => approvalRecordKey(x) !== approvalRecordKey(a)),
+                      ...current.current.data.approvals.filter(
+                        (x) => approvalRecordKey(x) !== approvalRecordKey(a),
+                      ),
                     ],
                   })
                 }
@@ -870,10 +1004,12 @@ function Session({
         </main>
 
         {!isFocus && (
-          <>
-            {draft && <MiniPlayer draft={draft} resume={() => go("active")} />}
-            <Navigation view={view} go={go} />
-          </>
+          <Navigation
+            view={view}
+            go={go}
+            showProgress={!lockedUntilCalibration}
+            hasDraft={!!draft}
+          />
         )}
       </div>
 
@@ -898,6 +1034,7 @@ function Session({
           }
         />
       )}
+
       {profileOverlay && (
         <Modal title="Профиль" close={() => setProfileOverlay(false)}>
           <ProfilePage
@@ -931,20 +1068,22 @@ function Session({
               }
             }}
             changeProfile={(p) => {
-              if (data.settings)
+              const s = current.current.data.settings
+              if (s)
                 patch({
-                  settings: { ...data.settings, profile: p },
-                  ...(p.weight !== profile?.weight
+                  settings: { ...s, profile: p },
+                  ...(p.weight !== s.profile.weight
                     ? { measurements: measure({ date: today, weight: p.weight }) }
                     : {}),
                 })
             }}
             unblock={(blockedId) => {
-              if (data.settings)
+              const s = current.current.data.settings
+              if (s)
                 patch({
                   settings: {
-                    ...data.settings,
-                    blocked: data.settings.blocked?.filter((x) => x !== blockedId),
+                    ...s,
+                    blocked: s.blocked?.filter((x) => x !== blockedId),
                   },
                 })
             }}
@@ -978,96 +1117,26 @@ function Session({
         </Modal>
       )}
 
-      {ready && (
-        <Modal title="Как вы сегодня?" close={() => ask(undefined)}>
-          {ready.plan && ready.plan.date !== today && (
-            <p>Сегодня это дополнительное занятие. Дата в плане останется без изменений.</p>
-          )}
-          {!ready.state ? (
-            <>
-              {recoveryReason(data, today) && <p>{recoveryReason(data, today)}</p>}
-              <button className="primary" onClick={() => begin(ready.plan)}>
-                Всё хорошо
-              </button>
-              <button className="option" onClick={() => ask({ ...ready, state: "tired" })}>
-                Чувствую усталость
-              </button>
-              <button className="option" onClick={() => ask({ ...ready, state: "rest" })}>
-                Плохо восстановился
-              </button>
-              <button className="option" onClick={() => ask({ ...ready, state: "pain" })}>
-                Есть дискомфорт или боль
-              </button>
-            </>
-          ) : (
-            <>
-              {ready.state === "tired" ? (
-                <>
-                  <p>
-                    {fatiguePreview(data, today, ready.plan)} Вес и повторения не повышаем. Оставьте
-                    запас сил.
-                  </p>
-                  <button className="primary" onClick={() => begin(ready.plan, true)}>
-                    Облегчить тренировку
-                  </button>
-                </>
-              ) : ready.state === "pain" ? (
-                <>
-                  <h3>Где сегодня дискомфорт?</h3>
-                  <small>Можно выбрать несколько областей. Отметки останутся только в этом окне.</small>
-                  <div className="row wrap">
-                    {["Плечо", "Локоть", ...regions.slice(1), "Другая область"].map((area) => {
-                      const selected = ready.areas ?? [],
-                        on = selected.includes(area)
-                      return (
-                        <button
-                          key={area}
-                          className={"chip " + (on ? "dangerOn" : "")}
-                          aria-pressed={on}
-                          onClick={() =>
-                            ask({
-                              ...ready,
-                              areas: on ? selected.filter((a) => a !== area) : [...selected, area],
-                            })
-                          }
-                        >
-                          {area}
-                        </button>
-                      )
-                    })}
-                  </div>
-                  <p role="status">
-                    {!!ready.areas?.length &&
-                      "Сегодня беспокоит " + ready.areas.join(", ").toLowerCase() + ". "}
-                    Не тренируйтесь через боль. Предлагаем сегодня отдохнуть.
-                  </p>
-                </>
-              ) : (
-                <p>Дайте себе время на восстановление.</p>
-              )}
-              <button
-                className={ready.state === "tired" ? "secondary" : "primary"}
-                onClick={() => {
-                  if (data.settings && !isPaused(data.settings, today))
-                    patch({
-                      settings: {
-                        ...data.settings,
-                        restDays: [...(data.settings.restDays ?? []), today],
-                      },
-                    })
-                  ask(undefined)
-                  go("home")
-                }}
-              >
-                Отдохнуть сегодня
-              </button>
-              <small>Этот день не прервёт серию. Настройки программы сохранятся.</small>
-              <button className="link" onClick={() => ask({ plan: ready.plan })}>
-                Назад
-              </button>
-            </>
-          )}
-        </Modal>
+      {prep && (
+        <PreWorkoutModal
+          plan={prep.plan}
+          data={data}
+          today={today}
+          close={() => setPrep(null)}
+          onStart={begin}
+          onRestDay={() => {
+            const s = current.current.data.settings
+            if (s && !isPaused(s, today))
+              patch({
+                settings: {
+                  ...s,
+                  restDays: [...(s.restDays ?? []), today],
+                },
+              })
+            setPrep(null)
+            go("home")
+          }}
+        />
       )}
     </div>
   )

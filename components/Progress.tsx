@@ -271,11 +271,6 @@ export function Report({
 
   return (
     <div className="stack narrow report">
-      <button className="link self-start" onClick={back}>
-        <ChevronLeft />
-        Назад
-      </button>
-
       <section className="panel content stack">
         <span className="kicker">
           <Check size={14} />
@@ -497,7 +492,7 @@ function Chart({ points, unit }: { points: { date: string; v: number }[]; unit: 
         <polyline
           strokeLinejoin="round"
           points={coords.map((pair) => pair.join(",")).join(" ")}
-          stroke="var(--ti)"
+          stroke="#ffffff"
           strokeWidth="2"
           fill="none"
         />
@@ -523,15 +518,15 @@ function Chart({ points, unit }: { points: { date: string; v: number }[]; unit: 
                   opacity=".6"
                   strokeDasharray="3 4"
                 />
-                <circle cx={cx} cy={cy} r="11" fill="var(--ti)" opacity=".18" />
+                <circle cx={cx} cy={cy} r="11" fill="#ffffff" opacity=".16" />
               </>
             )}
             <circle
               cx={cx}
               cy={cy}
               r={points[i] === pos ? 5 : 3.5}
-              fill={points[i] === pos ? "var(--ti)" : "var(--ix-panel)"}
-              stroke="var(--ti)"
+              fill={points[i] === pos ? "#ffffff" : "var(--ix-panel)"}
+              stroke="#ffffff"
               strokeWidth="2"
             />
             <circle cx={cx} cy={cy} r={20} fill="transparent">

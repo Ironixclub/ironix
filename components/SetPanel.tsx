@@ -15,86 +15,153 @@ const kgText = (value: string | number) => String(value).replace(".", ",")
 export const score = (s: { kg?: string | number; reps: string | number }) =>
   (s.kg !== undefined && s.kg !== "" ? kgText(s.kg) + " кг × " : "") + s.reps
 
-export function SetCard({ m, index }: { m: Movement; index: number }) {
+export function SetCard({
+  m,
+  index,
+  onEditActual,
+}: {
+  m: Movement
+  index: number
+  onEditActual: (patch: Partial<RepSet>) => void
+}) {
   const s = m.sets[index],
     goal = goalFor(m, s),
     mode = effectiveLoadMode(m)
   const work = m.sets.filter((row) => !row.warmup)
   const previous = m.sets.slice(0, index).findLast((row) => row.done && !row.warmup)
   const issue = entryIssue(m, s)
-  const recommended =
-    goal?.kg !== undefined &&
-    mode !== "unknown" &&
-    numberOf(s.kg) === goal.kg &&
-    Number(s.reps) === goal.reps
   const own = mode === "bodyweight_extra"
+  const step = m.kgStep ?? 2.5
+
+  function nudgeKg(dir: number) {
+    const base = s.kg && Number.isFinite(numberOf(s.kg)) ? s.kg : own ? "0" : String(goal?.kg ?? 10)
+    const next = stepValue(base, "kg", dir * step)
+    if (numberOf(next) <= 1500 && (numberOf(next) > 0 || (own && numberOf(next) === 0))) {
+      onEditActual({ kg: next })
+    }
+  }
+
+  function nudgeReps(dir: number) {
+    const cur = Number(s.reps) || goal?.reps || m.target.low
+    const next = Math.max(1, Math.min(999, cur + dir))
+    onEditActual({ reps: String(next) })
+  }
+
   return (
-    <div className="setCard assignment" key={index}>
+    <div className="setCard assignment gymSetCard" key={index}>
       <div className="between">
         <span className="cue">
           {s.warmup ? "Разминка" : "Подход " + (work.indexOf(s) + 1) + " из " + work.length}
         </span>
         {!s.warmup && (
-          <small>
-            {m.target.low}–{m.target.high} повт.
+          <small className="planTag">
+            {goal?.kg !== undefined
+              ? "План · " + (own && goal.kg === 0 ? "Свой вес × " + goal.reps : score(goal))
+              : "Цель · " + m.target.low + "–" + m.target.high + " повт."}
           </small>
         )}
       </div>
-      <div className="prescription">
-        <small>
-          {s.warmup
-            ? "Вне рабочего плана"
-            : recommended
-              ? "Рекомендация IRONIX"
-              : issue
-                ? "Комфортный вес без максимума"
-                : "Ваши значения"}
-        </small>
-        <strong>
-          {!issue
-            ? own && numberOf(s.kg) === 0
-              ? "Свой вес × " + s.reps
-              : score(s)
-            : s.warmup
-              ? "Свой результат"
-              : (goal?.reps ?? m.target.low) + " повт."}
-        </strong>
-        <small>
-          {own ? "Дополнительный вес · без отягощения 0 кг" : weightLabel(m).replace(", кг", "")}
-        </small>
+
+      {/* Direct actual kg & reps entry right on the workout card */}
+      <div className="gymInputs">
+        <div className="gymField">
+          <small>{own ? "Доп. вес, кг" : weightLabel(m).replace(", кг", "") + ", кг"}</small>
+          <div className="gymStepper">
+            <button
+              type="button"
+              className="circle small"
+              aria-label="Уменьшить вес"
+              onClick={() => nudgeKg(-1)}
+            >
+              <Minus size={16} />
+            </button>
+            <input
+              aria-label={weightLabel(m)}
+              inputMode="decimal"
+              maxLength={8}
+              placeholder={own ? "0" : "кг"}
+              value={s.kg}
+              onFocus={(e) => e.target.select()}
+              onChange={(e) => onEditActual({ kg: e.target.value })}
+            />
+            <button
+              type="button"
+              className="circle small"
+              aria-label="Увеличить вес"
+              onClick={() => nudgeKg(1)}
+            >
+              <Plus size={16} />
+            </button>
+          </div>
+        </div>
+
+        <div className="gymField">
+          <small>Повторения</small>
+          <div className="gymStepper">
+            <button
+              type="button"
+              className="circle small"
+              aria-label="Уменьшить повторения"
+              onClick={() => nudgeReps(-1)}
+            >
+              <Minus size={16} />
+            </button>
+            <input
+              aria-label="Повторения"
+              inputMode="numeric"
+              maxLength={3}
+              placeholder={String(goal?.reps ?? m.target.low)}
+              value={s.reps}
+              onFocus={(e) => e.target.select()}
+              onChange={(e) => onEditActual({ reps: e.target.value })}
+            />
+            <button
+              type="button"
+              className="circle small"
+              aria-label="Увеличить повторения"
+              onClick={() => nudgeReps(1)}
+            >
+              <Plus size={16} />
+            </button>
+          </div>
+        </div>
       </div>
-      {mode === "unknown" ? (
-        <small>В старой записи не указан способ ввода веса. Числа не пересчитаны.</small>
-      ) : s.warmup ? (
-        <small>Не влияет на рабочие веса и рекорды.</small>
-      ) : (
-        <>
-          {goal?.previous ? (
-            <small>
-              Прошлый раз — <b>{score(goal.previous)}</b>
-            </small>
-          ) : previous ? (
-            <small>
-              Предыдущий подход · <b>{score(previous)}</b>
-            </small>
-          ) : null}
-          {goal?.kg !== undefined && !recommended && <small>План · {score(goal)}</small>}
-          {goal?.reason && (
-            <details>
-              <summary>Почему такое задание?</summary>
-              <p>{goal.reason}</p>
-            </details>
-          )}
-        </>
-      )}
-      {issue && (
-        <small role="status">
-          {s.kg ? issue : "Укажите фактический вес и повторения после подхода."}
+
+      <div className="between wrap" style={{ gap: 6 }}>
+        {goal?.previous ? (
+          <small>
+            Прошлый раз · <b>{score(goal.previous)}</b>
+          </small>
+        ) : previous ? (
+          <small>
+            Предыдущий · <b>{score(previous)}</b>
+          </small>
+        ) : (
+          <small>
+            {mode === "per_dumbbell" && s.kg
+              ? "2 × " + kgText(s.kg) + " кг"
+              : own
+                ? "Без доп. веса — 0 кг"
+                : "Запишите фактический результат"}
+          </small>
+        )}
+        {goal?.reason && (
+          <details className="whyInline">
+            <summary>Почему так?</summary>
+            <p>{goal.reason}</p>
+          </details>
+        )}
+      </div>
+
+      {issue && s.kg && (
+        <small role="status" className="fieldError">
+          {issue}
         </small>
       )}
     </div>
   )
 }
+
 export function SetTable({
   m,
   index,
@@ -291,7 +358,7 @@ export function ResultSheet({
   }, [manual, index])
 
   return (
-    <Modal title="Ваш результат" close={close}>
+    <Modal title="Фактический результат" close={close}>
       <div className={manual ? "resultFields direct" : "resultFields"}>
         {goal && <small>План · {goal.kg === undefined ? goal.reps + " повт." : score(goal)}</small>}
         {goal?.source === "first" && !s.warmup && (

@@ -1,10 +1,9 @@
 import { useState } from "react"
 import { AlertTriangle, ArrowLeft, Check, ChevronRight } from "lucide-react"
-import { exercise, gear, goals, groups, levels, muscles, type Muscle } from "@/lib/catalog"
+import { gear, goals, groups, levels, muscles, type Muscle } from "@/lib/catalog"
 import {
   add,
   parseMeasurement,
-  dateLabel,
   profileSchema,
   starter,
   weekDays,
@@ -12,7 +11,6 @@ import {
   type Profile,
 } from "@/lib/model"
 import {
-  calibration,
   diagnoseConstraints,
   exampleWeek,
   formatChoice,
@@ -20,7 +18,7 @@ import {
   formats,
   generate,
 } from "@/lib/program"
-import { Details, Gear, Modal } from "./Shared"
+import { Gear, Modal } from "./Shared"
 import { Body } from "./Body"
 import { clearSetupDraft, readSetupDraft, saveSetupDraft } from "@/lib/storage"
 
@@ -29,18 +27,32 @@ const legMuscles: Muscle[] = ["quads", "ham", "glutes", "calf"]
 const homeGear = [0, 2, 14]
 const steps = [
   "О вас",
-  "Опыт",
-  "Цель и приоритеты",
-  "Расписание и формат",
+  "Рост и вес",
+  "Телосложение",
+  "Опыт и цель",
+  "Мышечные группы",
+  "Расписание",
+  "Формат программы",
   "Оборудование",
-  "Исключения",
-  "Первая неделя",
+  "Ограничения",
 ]
 const levelDescriptions = [
   "До 6 месяцев регулярных тренировок или возврат после перерыва.",
   "От 6 месяцев до 2 лет уверенной работы с базовыми движениями.",
   "Более 2 лет системных силовых тренировок.",
 ]
+const buildHints: Record<"m" | "f", { label: string; approx: string }[]> = {
+  m: [
+    { label: "Рельефный", approx: "ориентир ~10–14%" },
+    { label: "Средний", approx: "ориентир ~15–22%" },
+    { label: "Плотнее", approx: "ориентир ~23%+" },
+  ],
+  f: [
+    { label: "Рельефный", approx: "ориентир ~18–22%" },
+    { label: "Средний", approx: "ориентир ~23–30%" },
+    { label: "Плотнее", approx: "ориентир ~31%+" },
+  ],
+}
 
 function parseDecimal(raw: string): number | null {
   const clean = raw.trim().replace(",", ".")
@@ -49,12 +61,14 @@ function parseDecimal(raw: string): number | null {
   return Number.isFinite(n) ? n : null
 }
 
-function MetricInput({
+function SmartMetricInput({
   id,
   label,
   unit,
-  min,
-  max,
+  sliderMin,
+  sliderMax,
+  hardMin,
+  hardMax,
   step,
   value,
   text,
@@ -65,8 +79,10 @@ function MetricInput({
   id: string
   label: string
   unit: string
-  min: number
-  max: number
+  sliderMin: number
+  sliderMax: number
+  hardMin: number
+  hardMax: number
   step: number
   value: number
   text: string
@@ -74,7 +90,10 @@ function MetricInput({
   onText: (raw: string) => void
   onStep: (next: number) => void
 }) {
-  const sliderVal = Math.min(max, Math.max(min, value || min))
+  const [wide, setWide] = useState(() => !!value && (value < sliderMin || value > sliderMax))
+  const curMin = wide ? hardMin : sliderMin
+  const curMax = wide ? hardMax : sliderMax
+  const sliderVal = Math.min(curMax, Math.max(curMin, value || Math.round((curMin + curMax) / 2)))
   return (
     <div className="metricControl">
       <div className="between">
@@ -86,21 +105,12 @@ function MetricInput({
           <span>{unit}</span>
         </div>
       </div>
-      <input
-        type="range"
-        aria-label={label + " — ползунок"}
-        min={min}
-        max={max}
-        step={step}
-        value={sliderVal}
-        onChange={(e) => onStep(Number(e.target.value))}
-      />
       <div className="stepperRow">
         <button
           type="button"
           className="circle"
           aria-label={"Уменьшить " + label.toLowerCase()}
-          onClick={() => onStep(Math.max(min, Number(((value || min) - step).toFixed(1))))}
+          onClick={() => onStep(Math.max(hardMin, Number(((value || sliderVal) - step).toFixed(1))))}
         >
           −
         </button>
@@ -108,7 +118,7 @@ function MetricInput({
           id={id}
           type="text"
           inputMode={step < 1 ? "decimal" : "numeric"}
-          placeholder={min + "–" + max}
+          placeholder={sliderMin + "–" + sliderMax}
           value={text}
           onChange={(e) => onText(e.target.value)}
         />
@@ -116,9 +126,26 @@ function MetricInput({
           type="button"
           className="circle"
           aria-label={"Увеличить " + label.toLowerCase()}
-          onClick={() => onStep(Math.min(max, Number(((value || min) + step).toFixed(1))))}
+          onClick={() => onStep(Math.min(hardMax, Number(((value || sliderVal) + step).toFixed(1))))}
         >
           +
+        </button>
+      </div>
+      <input
+        type="range"
+        aria-label={label + " — ползунок"}
+        min={curMin}
+        max={curMax}
+        step={step}
+        value={sliderVal}
+        onChange={(e) => onStep(Number(e.target.value))}
+      />
+      <div className="between">
+        <small>
+          {curMin}–{curMax} {unit}
+        </small>
+        <button type="button" className="link" style={{ minHeight: 32 }} onClick={() => setWide(!wide)}>
+          {wide ? `Обычный диапазон (${sliderMin}–${sliderMax})` : "Другое значение"}
         </button>
       </div>
       {error && (
@@ -147,11 +174,13 @@ export function Setup({
 }) {
   const configured = !!profile?.name && profileSchema.safeParse(profile).success
   const [initialDraft] = useState(() => readSetupDraft(userId))
-  const [step, set] = useState(() => initialDraft?.step ?? 0)
+  const [step, set] = useState(() => Math.min(steps.length - 1, initialDraft?.step ?? 0))
   const [p, change] = useState<Profile>(
     () =>
       initialDraft?.profile ??
-      (configured && profile ? profile : { ...starter(today), level: 0, start: today }),
+      (configured && profile
+        ? profile
+        : { ...starter(today), level: 0, days: [], minutes: 60, start: today }),
   )
   const [rawFields, setRawFields] = useState(
     () =>
@@ -165,7 +194,9 @@ export function Setup({
   const [confirmExit, setConfirmExit] = useState(false)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [error, setError] = useState("")
-  const [detail, setDetail] = useState("")
+  const [figureGroup, setFigureGroup] = useState<"m" | "f">(
+    () => (p.sex === "female" || p.buildView?.startsWith("f") ? "f" : "m"),
+  )
 
   const persistDraft = (
     nextStep: number,
@@ -187,12 +218,7 @@ export function Setup({
   const fixes = diagnoseConstraints(p, data)
   const searchGear = (p.otherGear ?? "").trim().toLowerCase().replaceAll("ё", "е")
   const noLegsOn = legMuscles.every((m) => p.avoid.includes(m))
-
-  const weekPreview =
-    step === 6 && p.days.length
-      ? generate({ ...p, start: today }, today, data).slice(0, p.days.length)
-      : []
-  const calPreview = step === 6 && p.days.length ? calibration(p, today, data) : undefined
+  const allFocusOn = groups.every((m) => p.focus.includes(m))
 
   function edit(part: Partial<Profile>) {
     setDirty(true)
@@ -211,6 +237,7 @@ export function Setup({
     persistDraft(step, p, next)
     setFieldErrors((prev) => ({ ...prev, bodyFat: "" }))
   }
+
   function updateMetric(key: "age" | "height" | "weight", raw: string) {
     const nextRaw = { ...rawFields, [key]: raw }
     setRawFields(nextRaw)
@@ -257,52 +284,71 @@ export function Setup({
     const errs: Record<string, string> = {}
     if (!p.name.trim()) errs.name = "Укажите имя — как к вам обращаться."
     else if (p.name.trim().length > 35) errs.name = "Не более 35 символов."
-
     const ageVal = parseDecimal(rawFields.age)
     if (ageVal === null || !Number.isInteger(ageVal) || ageVal < 10 || ageVal > 100) {
       errs.age = "Укажите целое число от 10 до 100 лет."
     }
-    const heightVal = parseDecimal(rawFields.height)
-    if (heightVal === null || heightVal < 80 || heightVal > 250) {
-      errs.height = "Укажите рост от 80 до 250 см (можно с запятой или точкой)."
-    }
-    const weightVal = parseDecimal(rawFields.weight)
-    if (weightVal === null || weightVal < 20 || weightVal > 400) {
-      errs.weight = "Укажите вес от 20 до 400 кг (можно с запятой или точкой)."
-    }
-    if (
-      rawFields.bodyFat !== undefined &&
-      rawFields.bodyFat !== "?" &&
-      parseMeasurement("bodyFat", rawFields.bodyFat) === undefined
-    )
-      errs.bodyFat = "Введите значение больше 0 и меньше 100, до двух знаков после запятой."
     setFieldErrors(errs)
     return Object.keys(errs).length === 0
   }
 
+  function validateStep1(): boolean {
+    const errs: Record<string, string> = {}
+    const heightVal = parseDecimal(rawFields.height)
+    if (heightVal === null || heightVal < 80 || heightVal > 250) {
+      errs.height = "Укажите рост от 80 до 250 см."
+    }
+    const weightVal = parseDecimal(rawFields.weight)
+    if (weightVal === null || weightVal < 20 || weightVal > 400) {
+      errs.weight = "Укажите вес от 20 до 400 кг."
+    }
+    setFieldErrors(errs)
+    return Object.keys(errs).length === 0
+  }
+
+  function validateStep2(): boolean {
+    if (
+      rawFields.bodyFat &&
+      rawFields.bodyFat !== "?" &&
+      parseMeasurement("bodyFat", rawFields.bodyFat) === undefined
+    ) {
+      setFieldErrors({ bodyFat: "Введите число больше 0 и меньше 100 (до 2 знаков после запятой)." })
+      return false
+    }
+    setFieldErrors({})
+    return true
+  }
+
   function next() {
     setError("")
-    if (step === 0 && !validateStep0()) return
-    if (step === 3 && !p.days.length) {
+    if (step === 0) {
+      if (!validateStep0()) return
+      if (p.sex === "female") setFigureGroup("f")
+      else if (p.sex === "male") setFigureGroup("m")
+    }
+    if (step === 1 && !validateStep1()) return
+    if (step === 2 && !validateStep2()) return
+    if (step === 5 && !p.days.length) {
       setFieldErrors({ days: "Выберите хотя бы один тренировочный день." })
       return
     }
-    if (step === 4 && !p.gear.length) {
+    if (step === 7 && !p.gear.length) {
       setFieldErrors({ gear: "Выберите хотя бы один вариант. Можно выбрать «Свой вес»." })
       return
     }
-    if (step < 6) {
+    if (step < steps.length - 1) {
       moveStep(step + 1)
       return
     }
-    finish("gradual")
+    finish()
   }
 
-  function finish(mode: "gradual" | "dedicated") {
+  function finish(skipRestrictions = false) {
+    const finalProfile = skipRestrictions ? { ...p, avoid: [], limitations: "" } : p
     const result = profileSchema.safeParse({
-      ...p,
-      name: p.name.trim(),
-      buildView: p.age >= 19 ? p.buildView : undefined,
+      ...finalProfile,
+      name: finalProfile.name.trim(),
+      buildView: finalProfile.age >= 19 ? finalProfile.buildView : undefined,
       start: today,
     })
     if (!result.success) {
@@ -313,6 +359,7 @@ export function Setup({
       setError("Нет доступных упражнений. Измените оборудование или исключения.")
       return
     }
+    const mode = configured && !data.settings?.needsCalibration ? "gradual" : "dedicated"
     save(result.data, mode, parseMeasurement("bodyFat", rawFields.bodyFat ?? ""))
   }
 
@@ -324,7 +371,7 @@ export function Setup({
     } else if (fix.action === "switch_full") {
       edit({ style: "full" })
     } else if (fix.action === "add_day") {
-      moveStep(3)
+      moveStep(5)
     } else if (fix.action === "unblock") {
       requestExit()
     }
@@ -333,6 +380,7 @@ export function Setup({
   const formatCard = (style: typeof choice.style) => {
     const recommended = style === choice.recommended,
       selected = auto ? recommended : p.style === style
+    const preview = p.days.length ? exampleWeek(style, p, data, add(today, 0)) : ""
     return (
       <button
         type="button"
@@ -345,8 +393,8 @@ export function Setup({
         <span>
           {recommended && <strong>Рекомендуем</strong>}
           <b>{formats[style][0]}</b>
-          <small>{recommended ? choice.reason : formats[style][1]}</small>
-          <small>{exampleWeek(style, p, data, add(today, 0))}</small>
+          <small>{formats[style][1]}</small>
+          {preview && <small>{preview}</small>}
         </span>
         {selected && <Check />}
       </button>
@@ -381,7 +429,7 @@ export function Setup({
   return (
     <div className="wizard">
       <aside className="wizardSteps">
-        <h2>Моя программа</h2>
+        <h2>Настройка</h2>
         <ol>
           {steps.map((label, i) => (
             <li key={label} aria-current={step === i ? "step" : undefined}>
@@ -443,45 +491,49 @@ export function Setup({
                 )}
               </div>
 
-              <MetricInput
-                id="setup-age"
-                label="Возраст"
-                unit="лет"
-                min={10}
-                max={100}
-                step={1}
-                value={p.age}
-                text={rawFields.age}
-                error={fieldErrors.age}
-                onText={(v) => updateMetric("age", v)}
-                onStep={(n) => stepMetric("age", n)}
-              />
-              <MetricInput
-                id="setup-height"
-                label="Рост"
-                unit="см"
-                min={80}
-                max={250}
-                step={1}
-                value={p.height}
-                text={rawFields.height}
-                error={fieldErrors.height}
-                onText={(v) => updateMetric("height", v)}
-                onStep={(n) => stepMetric("height", n)}
-              />
-              <MetricInput
-                id="setup-weight"
-                label="Вес"
-                unit="кг"
-                min={20}
-                max={400}
-                step={0.5}
-                value={p.weight}
-                text={rawFields.weight}
-                error={fieldErrors.weight}
-                onText={(v) => updateMetric("weight", v)}
-                onStep={(n) => stepMetric("weight", n)}
-              />
+              <div className="metricControl">
+                <div className="between">
+                  <label htmlFor="setup-age" style={{ fontWeight: 600 }}>
+                    Возраст
+                  </label>
+                  <div className="metricReadout">
+                    <strong>{p.age || "—"}</strong>
+                    <span>лет</span>
+                  </div>
+                </div>
+                <div className="stepperRow">
+                  <button
+                    type="button"
+                    className="circle"
+                    aria-label="Уменьшить возраст"
+                    onClick={() => stepMetric("age", Math.max(10, (p.age || 25) - 1))}
+                  >
+                    −
+                  </button>
+                  <input
+                    id="setup-age"
+                    type="text"
+                    inputMode="numeric"
+                    placeholder="Например, 28"
+                    value={rawFields.age}
+                    onChange={(e) => updateMetric("age", e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="circle"
+                    aria-label="Увеличить возраст"
+                    onClick={() => stepMetric("age", Math.min(100, (p.age || 25) + 1))}
+                  >
+                    +
+                  </button>
+                </div>
+                {fieldErrors.age && (
+                  <span className="fieldError" role="alert">
+                    {fieldErrors.age}
+                  </span>
+                )}
+              </div>
+
               <fieldset className="optionalFields">
                 <legend>Пол · необязательно</legend>
                 <div className="optionTabs">
@@ -502,122 +554,156 @@ export function Setup({
                     </button>
                   ))}
                 </div>
-                <small>
-                  Только для расчёта энергии у взрослых после подтверждения. План от этого не зависит.
-                </small>
               </fieldset>
-              <fieldset className="optionalFields">
-                <legend>Знаете свой процент жира?</legend>
-                <div className="optionTabs">
-                  {["Указать значение", "Не знаю", "Пропустить"].map((label, i) => (
-                    <button
-                      key={label}
-                      type="button"
-                      aria-pressed={
-                        rawFields.bodyFat === undefined
-                          ? i === 2
-                          : rawFields.bodyFat === "?"
-                            ? i === 1
-                            : i === 0
-                      }
-                      onClick={() =>
-                        setFat(
-                          i === 0
-                            ? rawFields.bodyFat === "?"
-                              ? ""
-                              : (rawFields.bodyFat ?? "")
-                            : i === 1
-                              ? "?"
-                              : undefined,
-                        )
-                      }
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-                {rawFields.bodyFat !== undefined && rawFields.bodyFat !== "?" && (
-                  <>
-                    <label>
-                      Процент жира, %
-                      <input
-                        inputMode="decimal"
-                        value={rawFields.bodyFat}
-                        maxLength={6}
-                        onChange={(e) => setFat(e.target.value)}
-                        aria-invalid={!!fieldErrors.bodyFat}
-                      />
-                    </label>
-                    {fieldErrors.bodyFat && <small role="alert">{fieldErrors.bodyFat}</small>}
-                    <small>
-                      Известное значение сохранится в сегодняшних замерах. Пропуск сохранит прежние
-                      данные.
-                    </small>
-                  </>
-                )}
-              </fieldset>
-              {p.age >= 19 && p.age <= 100 && (
-                <details className="buildGuide">
-                  <summary>Телосложение · по желанию</summary>
+            </>
+          )}
+
+          {step === 1 && (
+            <>
+              <SmartMetricInput
+                id="setup-height"
+                label="Рост"
+                unit="см"
+                sliderMin={150}
+                sliderMax={200}
+                hardMin={80}
+                hardMax={250}
+                step={1}
+                value={p.height}
+                text={rawFields.height}
+                error={fieldErrors.height}
+                onText={(v) => updateMetric("height", v)}
+                onStep={(n) => stepMetric("height", n)}
+              />
+              <SmartMetricInput
+                id="setup-weight"
+                label="Вес"
+                unit="кг"
+                sliderMin={45}
+                sliderMax={120}
+                hardMin={20}
+                hardMax={400}
+                step={0.5}
+                value={p.weight}
+                text={rawFields.weight}
+                error={fieldErrors.weight}
+                onText={(v) => updateMetric("weight", v)}
+                onStep={(n) => stepMetric("weight", n)}
+              />
+            </>
+          )}
+
+          {step === 2 && (
+            <>
+              {p.age >= 19 && p.age <= 100 ? (
+                <>
                   <small>
-                    Можно выбрать похожий вариант для профиля. По силуэту нельзя измерить процент жира.
-                    Выбор не влияет на программу.
+                    Выберите похожий силуэт для ориентира. Визуальная оценка приблизительна и не заменяет
+                    точное измерение.
                   </small>
-                  {(["m", "f"] as const).map((row) => (
-                    <div key={row}>
-                      <b>{row === "m" ? "Мужские варианты" : "Женские варианты"}</b>
-                      <div className="silhouettes">
-                        {([1, 2, 3] as const).map((n, i) => {
-                          const v = (row + n) as Profile["buildView"]
-                          return (
-                            <button
-                              type="button"
-                              key={n}
-                              aria-label={(row === "m" ? "Мужской" : "Женский") + " вариант " + n}
-                              aria-pressed={p.buildView === v}
-                              onClick={() => edit({ buildView: v })}
-                            >
-                              <span
-                                style={{
-                                  backgroundPosition:
-                                    [12, 50, 88][i] + "% " + (row === "m" ? 0 : 100) + "%",
-                                }}
-                              />
-                              {"АБВ"[i]}
-                            </button>
-                          )
-                        })}
-                      </div>
+                  <div className="switcher">
+                    {(
+                      [
+                        ["m", "Мужские"],
+                        ["f", "Женские"],
+                      ] as const
+                    ).map(([g, label]) => (
+                      <button
+                        key={g}
+                        type="button"
+                        aria-pressed={figureGroup === g}
+                        onClick={() => setFigureGroup(g)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="silhouettes">
+                    {([1, 2, 3] as const).map((n, i) => {
+                      const v = (figureGroup + n) as Profile["buildView"]
+                      const info = buildHints[figureGroup][i]
+                      return (
+                        <button
+                          type="button"
+                          key={v}
+                          aria-label={info.label + ", " + info.approx}
+                          aria-pressed={p.buildView === v}
+                          onClick={() => edit({ buildView: p.buildView === v ? undefined : v })}
+                        >
+                          <span
+                            style={{
+                              backgroundPosition:
+                                [12, 50, 88][i] + "% " + (figureGroup === "m" ? 0 : 100) + "%",
+                            }}
+                          />
+                          <b style={{ margin: "4px 0 2px", fontSize: 13 }}>{info.label}</b>
+                          <small style={{ fontSize: 11 }}>{info.approx}</small>
+                        </button>
+                      )
+                    })}
+                  </div>
+                  <details className="technique">
+                    <summary>Знаю точный процент жира</summary>
+                    <div className="stack" style={{ gap: 8, marginTop: 8 }}>
+                      <label>
+                        Процент жира, %
+                        <input
+                          inputMode="decimal"
+                          placeholder="Например, 18"
+                          value={rawFields.bodyFat && rawFields.bodyFat !== "?" ? rawFields.bodyFat : ""}
+                          maxLength={6}
+                          onChange={(e) => setFat(e.target.value)}
+                          aria-invalid={!!fieldErrors.bodyFat}
+                        />
+                      </label>
+                      {fieldErrors.bodyFat && (
+                        <span className="fieldError" role="alert">
+                          {fieldErrors.bodyFat}
+                        </span>
+                      )}
                     </div>
-                  ))}
-                  <button type="button" className="link" onClick={() => edit({ buildView: undefined })}>
-                    Оставить без выбора
+                  </details>
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => {
+                      edit({ buildView: undefined })
+                      setFat(undefined)
+                      moveStep(3)
+                    }}
+                  >
+                    Не знаю / пропустить
                   </button>
-                </details>
+                </>
+              ) : (
+                <div className="noticeBox">
+                  <b>Оценка состава тела доступна с 19 лет</b>
+                  <small>Этот шаг необязателен и не влияет на расчёт вашей программы тренировок.</small>
+                </div>
               )}
             </>
           )}
 
-          {step === 1 &&
-            levels.map((label, i) => (
-              <button
-                type="button"
-                key={label}
-                aria-label={label}
-                aria-pressed={p.level === i}
-                className={"option formatChoice " + (p.level === i ? "on" : "")}
-                onClick={() => edit({ level: i })}
-              >
-                <span>
-                  <b>{label}</b>
-                  <small>{levelDescriptions[i]}</small>
-                </span>
-                {p.level === i && <Check />}
-              </button>
-            ))}
-
-          {step === 2 && (
+          {step === 3 && (
             <>
+              <h3>Уровень подготовки</h3>
+              {levels.map((label, i) => (
+                <button
+                  type="button"
+                  key={label}
+                  aria-label={label}
+                  aria-pressed={p.level === i}
+                  className={"option formatChoice " + (p.level === i ? "on" : "")}
+                  onClick={() => edit({ level: i })}
+                >
+                  <span>
+                    <b>{label}</b>
+                    <small>{levelDescriptions[i]}</small>
+                  </span>
+                  {p.level === i && <Check />}
+                </button>
+              ))}
+              <h3 style={{ marginTop: 6 }}>Основная цель</h3>
               {goals.map((label, i) => (
                 <button
                   type="button"
@@ -632,36 +718,46 @@ export function Setup({
               ))}
               {p.goal === 5 && (
                 <small>
-                  Для снижения веса предложим умеренный объём с запасом сил. Изменение веса зависит и от
-                  питания, и от общей активности.
+                  Для снижения веса подберём умеренный объём с запасом сил. Дефицит калорий
+                  автоматически не задаётся.
                 </small>
               )}
-              <div className="noticeBox">
-                <div className="between wrap">
-                  <b>Приоритетные мышцы</b>
-                  {p.focus.length > 0 && (
+            </>
+          )}
+
+          {step === 4 && (
+            <>
+              <div className="between wrap">
+                <small>
+                  Отметьте группы, на которых хотите сделать акцент, или выберите все сразу.
+                </small>
+                <div className="row" style={{ gap: 8 }}>
+                  <button
+                    type="button"
+                    className={"chip " + (allFocusOn ? "on" : "")}
+                    aria-pressed={allFocusOn}
+                    onClick={() => edit({ focus: allFocusOn ? [] : [...groups] })}
+                  >
+                    {allFocusOn ? "Сбросить всё" : "Выбрать всё"}
+                  </button>
+                  {p.focus.length > 0 && !allFocusOn && (
                     <button type="button" className="link" onClick={() => edit({ focus: [] })}>
                       Равномерно
                     </button>
                   )}
                 </div>
-                <small>
-                  Доступно для любой цели. Выбранные группы поставим в начало дня.{" "}
-                  {p.focus.length
-                    ? "Выбрано: " + p.focus.map((m) => muscles[m]).join(", ") + "."
-                    : "Сейчас распределение равномерное."}
-                </small>
-                {body("focus")}
               </div>
+              {body("focus")}
             </>
           )}
 
-          {step === 3 && (
+          {step === 5 && (
             <>
               <div className="between">
-                <h3>Дни недели</h3>
+                <h3>Дни тренировок</h3>
                 <span className="badge">{p.days.length} в нед.</span>
               </div>
+              <small>Выберите дни недели, когда планируете тренироваться.</small>
               <div className="days">
                 {weekDays.map((day, i) => (
                   <button
@@ -684,13 +780,27 @@ export function Setup({
                 </span>
               )}
 
-              <div className="metricControl">
+              <div className="metricControl" style={{ marginTop: 6 }}>
                 <div className="between">
-                  <h3>Длительность</h3>
+                  <h3>Стандартная длительность</h3>
                   <div className="metricReadout">
                     <strong>{p.minutes}</strong>
                     <span>мин</span>
                   </div>
+                </div>
+                <small>Перед любой тренировкой длительность можно быстро изменить под ваш день.</small>
+                <div className="row wrap">
+                  {[30, 45, 60, 75, 90].map((v) => (
+                    <button
+                      type="button"
+                      key={v}
+                      aria-pressed={p.minutes === v}
+                      className={"chip " + (p.minutes === v ? "on" : "")}
+                      onClick={() => edit({ minutes: v })}
+                    >
+                      {v} мин
+                    </button>
+                  ))}
                 </div>
                 <input
                   type="range"
@@ -701,21 +811,13 @@ export function Setup({
                   value={p.minutes}
                   onChange={(e) => edit({ minutes: Number(e.target.value) })}
                 />
-                <div className="row wrap">
-                  {[20, 30, 45, 60, 75, 90].map((v) => (
-                    <button
-                      type="button"
-                      key={v}
-                      className={"chip " + (p.minutes === v ? "on" : "")}
-                      onClick={() => edit({ minutes: v })}
-                    >
-                      {v} мин
-                    </button>
-                  ))}
-                </div>
               </div>
+            </>
+          )}
 
-              <h3>Формат программы</h3>
+          {step === 6 && (
+            <>
+              <small>Выберите схему распределения упражнений по дням.</small>
               <button
                 type="button"
                 role="switch"
@@ -730,10 +832,25 @@ export function Setup({
               {(Object.keys(formats) as (keyof typeof formats)[])
                 .filter((v): v is typeof choice.style => v !== "auto" && v !== choice.recommended)
                 .map(formatCard)}
+              {split.length > 1 && (
+                <label style={{ marginTop: 6 }}>
+                  Начать цикл с дня
+                  <select
+                    value={(p.splitStart ?? 0) % split.length}
+                    onChange={(e) => edit({ splitStart: Number(e.target.value) })}
+                  >
+                    {split.map((name, i) => (
+                      <option key={name} value={i}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
             </>
           )}
 
-          {step === 4 && (
+          {step === 7 && (
             <>
               <div className="row wrap">
                 <button
@@ -782,7 +899,7 @@ export function Setup({
                 <summary>Не нашли свой тренажёр?</summary>
                 <div className="stack" style={{ gap: 8, marginTop: 8 }}>
                   <label>
-                    Другое оборудование
+                    Найти или записать оборудование
                     <input
                       maxLength={160}
                       value={p.otherGear ?? ""}
@@ -790,10 +907,6 @@ export function Setup({
                       onChange={(ev) => edit({ otherGear: ev.target.value })}
                     />
                   </label>
-                  <small>
-                    Название сохранится в профиле. В план попадут только отмеченные варианты из
-                    каталога.
-                  </small>
                   <div className="row wrap">
                     {searchGear.length >= 2 &&
                       gear.map(
@@ -835,13 +948,21 @@ export function Setup({
             </>
           )}
 
-          {step === 5 && (
+          {step === 8 && (
             <>
+              <small>
+                Если ограничений нет, нажмите «Пропустить». При травмах отметьте мышцы, которые нужно
+                временно исключить.
+              </small>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => finish(true)}
+              >
+                Пропустить — ограничений нет
+              </button>
               <div className="between wrap">
-                <small>
-                  Если ограничений нет, просто нажмите «Далее». Исключённые группы не появятся в плане и
-                  заменах как целевые. Упражнения, где они работают дополнительно, тоже убираются.
-                </small>
+                <h3>Исключить группы мышц</h3>
                 <button
                   type="button"
                   aria-pressed={noLegsOn}
@@ -859,23 +980,19 @@ export function Setup({
               </div>
               {body("avoid")}
               <label>
-                Заметка об ограничениях (необязательно)
+                Заметка для щадящего режима (необязательно)
                 <textarea
                   maxLength={600}
                   value={p.limitations}
-                  placeholder="Например, щадящий режим после перерыва"
+                  placeholder="Например, восстановление после перерыва"
                   onChange={(e) => edit({ limitations: e.target.value })}
                 />
               </label>
-              <small>
-                Заметка включает щадящий режим (меньше подходов и больше запас). Для исключения групп
-                мышц используйте карту выше.
-              </small>
               {fixes.length > 0 && (
                 <div className="alertBox" role="status">
                   <div className="row" style={{ gap: 6 }}>
                     <AlertTriangle size={16} />
-                    <b>Обнаружено ограничение расписания</b>
+                    <b>Конфликт настроек</b>
                   </div>
                   {fixes.map((fix, idx) => (
                     <div key={idx} className="between wrap">
@@ -887,158 +1004,32 @@ export function Setup({
                   ))}
                 </div>
               )}
-            </>
-          )}
-
-          {step === 6 && (
-            <>
-              <div className="noticeBox">
-                <b>
-                  {goals[p.goal]} · {formats[choice.style][0]}
-                </b>
-                <small>
-                  {weekDays.filter((_, i) => p.days.includes(i)).join(", ")} · {p.minutes} мин ·{" "}
-                  {p.focus.length
-                    ? "Приоритет: " + p.focus.map((m) => muscles[m]).join(", ")
-                    : "Равномерно"}
-                  {p.avoid.length ? " · Исключено: " + p.avoid.map((m) => muscles[m]).join(", ") : ""}
-                </small>
-              </div>
-
-              {fixes.length > 0 && (
-                <div className="alertBox" role="status">
-                  {fixes.map((fix, idx) => (
-                    <div key={idx} className="between wrap">
-                      <span>{fix.message}</span>
-                      <button type="button" className="outline" onClick={() => applyFix(fix)}>
-                        {fix.label}
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {split.length > 1 && (
-                <div className="stack">
-                  <label>
-                    Последняя тренировка
-                    <select
-                      value={
-                        p.splitStart === undefined
-                          ? ""
-                          : (p.splitStart + split.length - 1) % split.length
-                      }
-                      onChange={(e) =>
-                        edit({
-                          splitStart:
-                            e.target.value === ""
-                              ? undefined
-                              : (Number(e.target.value) + 1) % split.length,
-                        })
-                      }
-                    >
-                      <option value="">Начинаю заново</option>
-                      {split.map((name, i) => (
-                        <option key={name} value={i}>
-                          {name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    Начать сплит с
-                    <select
-                      value={(p.splitStart ?? 0) % split.length}
-                      onChange={(e) => edit({ splitStart: Number(e.target.value) })}
-                    >
-                      {split.map((name, i) => (
-                        <option key={name} value={i}>
-                          {name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-              )}
-              <div className="weekPreview">
-                {weekPreview.map((day) => (
-                  <div className="previewDay" key={day.date}>
-                    <div className="between">
-                      <b>
-                        {dateLabel(day.date, true)} · {day.title}
-                      </b>
-                      <span className="badge">{day.ids.length ? day.minutes + " мин" : "Отдых"}</span>
-                    </div>
-                    {day.ids.length ? (
-                      <div className="stack" style={{ gap: 4 }}>
-                        {day.ids.map((id) => {
-                          const ex = exercise(id)
-                          return (
-                            <button
-                              type="button"
-                              key={id}
-                              className="between"
-                              style={{ padding: "4px 0", textAlign: "left" }}
-                              onClick={() => setDetail(id)}
-                            >
-                              <span>
-                                <b style={{ fontSize: 13 }}>{ex.name}</b>
-                                <small>
-                                  {muscles[ex.main]}
-                                  {ex.secondary.length
-                                    ? " · доп.: " +
-                                      ex.secondary.map((g) => muscles[g].toLowerCase()).join(", ")
-                                    : ""}
-                                </small>
-                              </span>
-                              <ChevronRight size={15} />
-                            </button>
-                          )
-                        })}
-                      </div>
-                    ) : (
-                      <small>День восстановления — подходящие группы заняты или исключены.</small>
-                    )}
-                  </div>
-                ))}
-              </div>
-              <small>
-                Рекомендуем отдельную калибровку. Запишите несколько комфортных подходов с запасом,
-                чтобы определить стартовые веса. Проверять максимум не нужно. Можно также вводить вес
-                при первом выполнении каждого упражнения.
-              </small>
             </>
           )}
         </div>
 
         {error && <p role="alert">{error}</p>}
 
-        {step < 6 ? (
+        {step < steps.length - 1 ? (
           <button type="button" className="primary wizardNext" onClick={next}>
             Далее
             <ChevronRight />
           </button>
         ) : (
-          <div className="stack" style={{ gap: 8 }}>
-            {calPreview && calPreview.ids.length > 0 && (
-              <button type="button" className="primary wizardNext" onClick={() => finish("dedicated")}>
-                Пройти калибровочную тренировку
-              </button>
-            )}
-            <button type="button" className="secondary wizardNext" onClick={() => finish("gradual")}>
-              Определить веса во время тренировок
-            </button>
-          </div>
+          <button type="button" className="primary wizardNext" onClick={() => finish(false)}>
+            {configured && !data.settings?.needsCalibration
+              ? "Сохранить программу"
+              : "Сохранить и перейти к калибровке"}
+          </button>
         )}
       </section>
 
-      {detail && <Details id={detail} data={data} close={() => setDetail("")} />}
       {confirmExit && (
         <Modal title="Незавершённая настройка" close={() => setConfirmExit(false)}>
           <p>
             {configured
               ? "Новый план ещё не сохранён. Текущий план остаётся действующим."
-              : "Вы ещё не сохранили план. Черновик можно оставить на этом устройстве или сбросить."}
+              : "Вы ещё не сохранили анкету. Черновик можно оставить на устройстве или сбросить."}
           </p>
           <button type="button" className="primary" onClick={() => setConfirmExit(false)}>
             Продолжить настройку
