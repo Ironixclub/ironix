@@ -700,6 +700,7 @@ export function createWorkout(
     id,
     date: today,
     calibration: plan?.calibration,
+    ...(plan?.calibrationPart ? { calibrationPart: plan.calibrationPart } : {}),
     repeat: plan?.repeat,
     light: light || undefined,
     planned: !plan?.unscheduled && !plan?.calibration && plan?.date === today ? today : undefined,

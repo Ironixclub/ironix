@@ -5,6 +5,7 @@ import {
   add,
   hasConfiguredPlan,
   iso,
+  localTimezone,
   mergeMeasurement,
   starter,
   type Data,
@@ -25,6 +26,7 @@ import {
   cloud,
   decodeSnapshot,
   hasGuestChoice,
+  hasPendingChanges,
   read,
   readLocalAccount,
   readSetupDraft,
@@ -39,6 +41,7 @@ import {
   type Store,
 } from "@/lib/storage"
 import {
+  calibrationStatus,
   countsAsSession,
   generate,
   isPaused,
@@ -47,6 +50,11 @@ import {
   scheduled,
   streak,
 } from "@/lib/program"
+import {
+  buildAlgorithmicCycleAnalysis,
+  buildAlgorithmicCyclePlan,
+  computeCycleFactualMetrics,
+} from "@/lib/cycle"
 import {
   approvalRecordKey,
   autoPauseStaleDraft,
@@ -64,6 +72,7 @@ import { Active } from "./Active"
 import { Progress, Report, type ProgressFilters } from "./Progress"
 import { Auth, ProfilePage, Tour } from "./Account"
 import { Club } from "./Club"
+import { CoachConsentModal, type CoachActionResult } from "./CoachPanel"
 import { Navigation, Countdown } from "./Navigation"
 import {
   Workouts,
@@ -267,8 +276,13 @@ function Session({
   const [profileOverlay, setProfileOverlay] = useState(false)
   const [prep, setPrep] = useState<{ plan?: Plan } | null>(null)
   const [conflictPlan, setConflictPlan] = useState<{ plan?: Plan } | null>(null)
+  const [coachModal, setCoachModal] = useState<"initial" | "next_cycle" | null>(null)
+  const [coachBusy, setCoachBusy] = useState(false)
+  const [coachError, setCoachError] = useState("")
+  const [coachFeedback, setCoachFeedback] = useState("")
   const unsaved = useRef(false)
   const syncRunner = useRef<(() => Promise<void>) | null>(null)
+  const syncSourceRef = useRef<"onboarding" | "calibration" | "manual_edit" | "recalibration" | "algorithm">("algorithm")
   const [error, warn] = useState(""),
     [syncState, setSyncState] = useState<"local" | "syncing" | "synced" | "pending" | "error">(
       guest ? "local" : "syncing",
@@ -300,12 +314,22 @@ function Session({
     (part: Partial<Store>) => {
       const next = update(current.current, { ...current.current, ...part }, id)
       commit(next)
-      if (!guest && next.pending.length) {
+      if (!guest && hasPendingChanges(next)) {
         setSyncState("pending")
       }
     },
     [commit, guest, id],
   )
+
+  const markPrefsDirty = useCallback(() => {
+    if (guest) return
+    change({ prefsDirty: true })
+  }, [change, guest])
+
+  const markSetupDraftDirty = useCallback(() => {
+    if (guest) return
+    change({ setupDraftDirty: true })
+  }, [change, guest])
 
   const patch = useCallback(
     (part: Partial<Data>) => {
@@ -351,6 +375,7 @@ function Session({
     try {
       saveLocal(id, "templates", next)
       setTemplates(next)
+      markPrefsDirty()
       templateWarning("")
       editTemplate(undefined)
     } catch {
@@ -400,11 +425,46 @@ function Session({
       busy = true
       setSyncState("syncing")
       setSyncError("")
+      let shouldFlushAgain = false
       try {
-        const next = await sync(id, current.current, () => current.current)
+        const next = await sync(id, current.current, () => current.current, {
+          calculationSource: syncSourceRef.current,
+          onHydratePreferences: (prefs) => {
+            try {
+              saveLocal(id, "units", prefs.units)
+              setUnits(prefs.units)
+              saveLocal(id, "tiles", prefs.tiles)
+              saveLocal(id, "templates", prefs.templates)
+              setTemplates(prefs.templates)
+              if (prefs.tourSeen) {
+                saveTourSeen(id)
+                setShowTour(false)
+              }
+            } catch {
+              /* ignore inaccessible storage */
+            }
+          },
+          onHydrateSetupDraft: (remoteDraft) => {
+            const localDraft = readSetupDraft(id)
+            if (remoteDraft) {
+              if (!localDraft || remoteDraft.updatedAt >= localDraft.updatedAt) {
+                saveSetupDraft(id, remoteDraft)
+              }
+            } else if (!localDraft || hasConfiguredPlan(current.current.data)) {
+              clearSetupDraft(id)
+            }
+          },
+        })
+        syncSourceRef.current = "algorithm"
         if (!stopped) {
           commit(next)
-          setSyncState(next.pending.length ? "pending" : "synced")
+          if (hasConfiguredPlan(next.data)) {
+            setShowTour(false)
+            saveTourSeen(id)
+          }
+          const stillPending = hasPendingChanges(next)
+          setSyncState(stillPending ? "pending" : "synced")
+          shouldFlushAgain = stillPending
         }
       } catch (err) {
         if (!stopped) {
@@ -413,13 +473,23 @@ function Session({
         }
       } finally {
         busy = false
+        if (shouldFlushAgain && !stopped) {
+          setTimeout(() => void refresh(), 50)
+        }
       }
     }
 
     syncRunner.current = refresh
-    void refresh()
+    const isSetupTypingOnly =
+      !current.current.pending.length &&
+      !current.current.draftDirty &&
+      !current.current.draftCleared &&
+      !current.current.prefsDirty &&
+      !!current.current.setupDraftDirty
+    const delayTimer = isSetupTypingOnly ? setTimeout(() => void refresh(), 700) : null
+    if (!delayTimer) void refresh()
     const timer = setInterval(() => {
-      if (current.current.pending.length || !current.current.synced || guest) void refresh()
+      if (hasPendingChanges(current.current) || !current.current.synced || guest) void refresh()
       else day(iso())
     }, 30000)
 
@@ -431,6 +501,7 @@ function Session({
     return () => {
       stopped = true
       syncRunner.current = null
+      if (delayTimer) clearTimeout(delayTimer)
       clearInterval(timer)
       document.removeEventListener("visibilitychange", handleVisibility)
       window.removeEventListener("pagehide", handleVisibility)
@@ -438,7 +509,7 @@ function Session({
       window.removeEventListener("online", refresh)
       window.removeEventListener("focus", refresh)
     }
-  }, [guest, id, store.pending.length, commit])
+  }, [guest, id, store.dirtyRevision, commit])
 
   const profile = data.settings?.profile
   const generated = useMemo(
@@ -491,17 +562,21 @@ function Session({
       restEnd: 0,
       items: settled.items.filter((m) => m.pain || m.sets.some((s) => s.done)),
     }
+    const nextHistory = [w, ...curData.history.filter((x) => x.id !== w.id)]
+    const calStateAfter = calibrationStatus({ ...curData, history: nextHistory }, today)
     const nextData: Data = {
       ...curData,
       settings:
         w.calibration && !w.repeat && curData.settings
           ? {
               ...curData.settings,
-              needsCalibration: false,
-              profile: { ...curData.settings.profile, start: add(today, 1) },
+              needsCalibration: !calStateAfter.readyForPlan,
+              profile: calStateAfter.readyForPlan
+                ? { ...curData.settings.profile, start: add(today, 1) }
+                : curData.settings.profile,
             }
           : curData.settings,
-      history: [w, ...curData.history.filter((x) => x.id !== w.id)],
+      history: nextHistory,
     }
     return { w, nextData }
   }
@@ -510,6 +585,11 @@ function Session({
     const curDraft = current.current.draft
     if (!curDraft) return
     const { w, nextData } = settleAndSaveDraft(curDraft, current.current.data)
+    syncSourceRef.current = w.calibration
+      ? w.repeat
+        ? "recalibration"
+        : "calibration"
+      : "algorithm"
     change({ draft: undefined, data: nextData })
     report(w)
   }
@@ -572,11 +652,12 @@ function Session({
               ),
             ]
           : (s?.archive ?? [])
+    const tzProfile: Profile = { ...p, timezone: p.timezone ?? localTimezone() }
     const nextData: Data = {
       ...curData,
       settings: {
         ...s,
-        profile: p,
+        profile: tzProfile,
         needsCalibration: mode === "dedicated",
         calibrationMode: mode,
         blocked: s?.blocked,
@@ -592,8 +673,9 @@ function Session({
             })
           : curData.measurements,
     }
-    change({ data: nextData })
+    syncSourceRef.current = wasConfigured ? "manual_edit" : "onboarding"
     clearSetupDraft(id)
+    change({ data: nextData, setupDraftDirty: !guest, planDirty: !guest })
     go("home")
   }
 
@@ -652,6 +734,49 @@ function Session({
     if (error) warn("Не удалось завершить сеанс. Повторите позже.")
   }
 
+  async function handleExport() {
+    if (!cloud || guest) return
+    const {
+      data: { session },
+    } = await cloud.auth.getSession()
+    if (!session) return warn("Сеанс недоступен. Войдите снова.")
+    const res = await fetch("/api/account/export", {
+      headers: { Authorization: "Bearer " + session.access_token },
+    })
+    if (!res.ok) return warn("Не удалось сформировать экспорт данных.")
+    const blob = await res.blob()
+    const href = URL.createObjectURL(blob)
+    const a = document.createElement("a")
+    a.href = href
+    a.download = `ironix-export-${today}.json`
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(href), 1000)
+  }
+
+  async function handleDeleteAccount(): Promise<string | null> {
+    if (!cloud || guest) return "Недоступно в локальном режиме."
+    const {
+      data: { session },
+    } = await cloud.auth.getSession()
+    if (!session) return "Сеанс недоступен. Войдите снова."
+    const res = await fetch("/api/account", {
+      method: "DELETE",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer " + session.access_token,
+      },
+      body: JSON.stringify({ confirm: "DELETE" }),
+    })
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}))
+      return err.error || "Не удалось удалить аккаунт. Попробуйте позже."
+    }
+    clearDeviceCache(id)
+    await cloud.auth.signOut({ scope: "local" })
+    onResetToAuth()
+    return null
+  }
+
   function clearLocal() {
     clearDeviceCache(id)
     setProfileOverlay(false)
@@ -671,13 +796,164 @@ function Session({
     void syncRunner.current?.()
   }
 
+  async function runCoach(mode: "initial" | "next_cycle", useAi: boolean) {
+    const s = current.current.data.settings
+    if (!s) return
+    setCoachBusy(true)
+    setCoachError("")
+    setCoachFeedback("")
+    try {
+      const action = mode === "initial" ? "generate_initial_plan" : "analyze_and_next_cycle"
+      const startDate = today
+
+      // Offline / guest fallback runs purely deterministically in code without network
+      if (guest || !cloud) {
+        const curCycle = s.activeCycle
+        const nextNum = mode === "initial" ? 1 : (curCycle?.cycleNumber ?? 1) + 1
+        const algo = buildAlgorithmicCyclePlan({
+          profile: s.profile,
+          data: current.current.data,
+          cycleNumber: nextNum,
+          startDate,
+        })
+        const nextCycles = [
+          algo.cycle,
+          ...(s.cycleHistory ?? []).map((c) =>
+            c.cycleNumber < algo.cycle.cycleNumber ? { ...c, status: "completed" as const } : c,
+          ),
+        ]
+        let nextReports = s.cycleReports ?? []
+        if (mode === "next_cycle") {
+          const metrics = computeCycleFactualMetrics(
+            current.current.data,
+            curCycle?.cycleNumber ?? 1,
+            curCycle?.startDate ?? s.profile.start,
+            curCycle?.endDate ?? today,
+            today,
+          )
+          const analysis = buildAlgorithmicCycleAnalysis(metrics)
+          nextReports = [
+            {
+              id: `local-report-${nextNum - 1}-${today}`,
+              cycleId: curCycle?.id ?? `algo-${nextNum - 1}`,
+              cycleNumber: curCycle?.cycleNumber ?? 1,
+              reportDate: today,
+              factualMetrics: metrics,
+              aiAnalysis: analysis,
+              source: "algorithm",
+            },
+            ...nextReports,
+          ]
+        }
+        patch({
+          settings: {
+            ...s,
+            needsCalibration: false,
+            activeCycle: algo.cycle,
+            cycleHistory: nextCycles,
+            cycleReports: nextReports,
+            profile: { ...s.profile, start: startDate, aiConsent: false },
+          },
+        })
+        setCoachFeedback("План сформирован базовым алгоритмом IRONIX (локальный режим).")
+        setCoachModal(null)
+        return
+      }
+
+      // Ensure latest local calibrations & workouts are flushed to Supabase first
+      await syncRunner.current?.()
+      const {
+        data: { session },
+      } = await cloud.auth.getSession()
+      if (!session) {
+        setCoachError("Сессия не найдена. Войдите в аккаунт повторно.")
+        return
+      }
+
+      const res = await fetch("/api/coach", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + session.access_token,
+        },
+        body: JSON.stringify({
+          action,
+          startDate,
+          today,
+          consentGranted: useAi,
+          forceAlgorithm: !useAi,
+        }),
+      })
+      const payload = (await res.json().catch(() => ({}))) as CoachActionResult
+      if (!res.ok || !payload.ok || !payload.cycle) {
+        if (payload.error === "calibration_required") {
+          setCoachError("Сначала завершите обе части калибровки (верх и низ/корпус).")
+        } else {
+          setCoachError("Не удалось сформировать программу. Попробуйте ещё раз.")
+        }
+        return
+      }
+
+      const latest = current.current.data.settings ?? s
+      const newCycle = payload.cycle
+      const prevCycles = (latest.cycleHistory ?? [])
+        .filter((c) => c.cycleNumber !== newCycle.cycleNumber)
+        .map((c) =>
+          c.cycleNumber < newCycle.cycleNumber ? { ...c, status: "completed" as const } : c,
+        )
+      const nextReports = payload.report
+        ? [
+            payload.report,
+            ...(latest.cycleReports ?? []).filter((r) => r.cycleId !== payload.report!.cycleId),
+          ]
+        : (latest.cycleReports ?? [])
+
+      patch({
+        settings: {
+          ...latest,
+          needsCalibration: false,
+          planVersion: newCycle.planVersion ?? latest.planVersion,
+          activeCycle: newCycle,
+          cycleHistory: [newCycle, ...prevCycles],
+          cycleReports: nextReports,
+          profile: {
+            ...latest.profile,
+            start: newCycle.startDate,
+            aiConsent: useAi,
+            ...(useAi ? { aiConsentAt: new Date().toISOString() } : {}),
+          },
+        },
+      })
+
+      if (payload.source === "deepseek") {
+        setCoachFeedback(
+          `Программа сформирована AI-тренером (${payload.modelUsed || "DeepSeek"})${
+            payload.cached ? " · из кеша" : ""
+          }.`,
+        )
+      } else {
+        setCoachFeedback(
+          "Использован безопасный базовый алгоритм IRONIX" +
+            (payload.fallbackReason && payload.fallbackReason !== "algorithm_requested"
+              ? ` (${payload.fallbackReason}).`
+              : "."),
+        )
+      }
+      setCoachModal(null)
+    } catch {
+      setCoachError("Нет связи с сервером. Вы можете использовать базовый алгоритм IRONIX.")
+    } finally {
+      setCoachBusy(false)
+    }
+  }
+
   const statusLabel = guest
     ? "На устройстве"
     : syncState === "syncing"
       ? "Синхронизация…"
       : syncState === "error"
         ? "Ошибка синхронизации" + (syncError ? " · " + syncError : "")
-        : syncState === "pending" || store.pending.length
+        : syncState === "pending" || hasPendingChanges(store)
           ? "На устройстве · ожидает синхронизации"
           : "Сохранено в аккаунте"
 
@@ -709,6 +985,13 @@ function Session({
     saveStations,
     savePlanOverride,
     reschedulePlan,
+    openCoachModal: (mode: "initial" | "next_cycle") => {
+      setCoachError("")
+      setCoachModal(mode)
+    },
+    coachBusy,
+    coachFeedback,
+    hasCloudAuth: !guest && !!cloud,
     postpone: () => {
       const s = current.current.data.settings
       if (s) patch({ settings: { ...s, remindAfter: add(today, 7) } })
@@ -738,11 +1021,12 @@ function Session({
   const w = data.history.find((x) => x.id === result)
   const realStreak = configured && !lockedUntilCalibration ? streak(data, today) : 0
 
-  if (showTour) {
+  if (showTour && !needsInitialSync) {
     return (
       <Tour
         onFinish={() => {
           saveTourSeen(id)
+          markPrefsDirty()
           setShowTour(false)
           if (!configured) setScreen("setup")
         }}
@@ -902,12 +1186,20 @@ function Session({
               </section>
             )}
 
-            {view === "home" && <Home key={today} {...props} hasSetupDraft={!!readSetupDraft(id)} />}
+            {view === "home" && (
+              <Home
+                key={today}
+                {...props}
+                hasSetupDraft={!!readSetupDraft(id)}
+                onTilesChange={markPrefsDirty}
+              />
+            )}
             {view === "workouts" && (
               <Workouts
                 {...props}
                 plans={generated}
                 templates={templates}
+                cloudConnected={!guest && !!cloud}
                 discardDraft={() => change({ draft: undefined })}
                 finishDraft={finish}
               />
@@ -941,6 +1233,7 @@ function Session({
                 profile={configured ? profile : undefined}
                 today={today}
                 save={setup}
+                onDraftChange={markSetupDraftDirty}
                 cancel={() => {
                   go("home")
                 }}
@@ -954,6 +1247,8 @@ function Session({
                 saveStations={saveStations}
                 finish={finish}
                 back={() => go("workouts")}
+                syncState={guest ? "local" : syncState}
+                retrySync={retrySync}
               />
             )}
             {view === "progress" && (
@@ -979,6 +1274,8 @@ function Session({
               <Report
                 {...props}
                 w={w}
+                syncState={guest ? "local" : syncState}
+                retrySync={retrySync}
                 openPlan={() => go("plan")}
                 correct={(updated) =>
                   patch({
@@ -1019,6 +1316,7 @@ function Session({
           errorMessage={editorError}
           today={today}
           data={data}
+          cloudConnected={!guest && !!cloud}
           close={() => {
             editTemplate(undefined)
             templateWarning("")
@@ -1052,9 +1350,14 @@ function Session({
             logout={logout}
             status={statusLabel}
             syncState={syncState}
+            lastSyncedAt={store.lastSyncedAt}
+            activePlanVersion={store.activePlanVersion ?? data.settings?.planVersion}
+            timezone={data.settings?.profile.timezone ?? localTimezone()}
             retrySync={retrySync}
             saveStations={saveStations}
             clearLocal={clearLocal}
+            onExport={handleExport}
+            onDeleteAccount={handleDeleteAccount}
             inOverlay
             onReturnToSetup={view === "setup" ? () => setProfileOverlay(false) : undefined}
             units={units}
@@ -1063,6 +1366,7 @@ function Session({
               try {
                 saveLocal(id, "units", v)
                 setUnits(v)
+                markPrefsDirty()
               } catch {
                 warn("Не удалось сохранить единицы измерения.")
               }
@@ -1136,6 +1440,19 @@ function Session({
             setPrep(null)
             go("home")
           }}
+        />
+      )}
+
+      {coachModal && (
+        <CoachConsentModal
+          mode={coachModal}
+          busy={coachBusy}
+          error={coachError}
+          hasCloudAuth={!guest && !!cloud}
+          close={() => {
+            if (!coachBusy) setCoachModal(null)
+          }}
+          onRun={(useAi) => void runCoach(coachModal, useAi)}
         />
       )}
     </div>

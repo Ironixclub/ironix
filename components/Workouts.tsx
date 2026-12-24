@@ -27,7 +27,14 @@ import {
   type Plan,
   type Prescription,
 } from "@/lib/model"
-import { calibration, isPaused, allowed, missedRecentPlan, recoveryReason, target } from "@/lib/program"
+import {
+  calibrationStatus,
+  isPaused,
+  allowed,
+  missedRecentPlan,
+  recoveryReason,
+  target,
+} from "@/lib/program"
 import { templateSchema, type Template } from "@/lib/storage"
 import {
   defaultLoadMode,
@@ -39,6 +46,7 @@ import {
   weightLabel,
 } from "@/lib/training"
 import { Illustration, Library, Modal, Details } from "./Shared"
+import { CalibrationSelectorCard } from "./CoachPanel"
 import type { HomeProps } from "./Home"
 
 export function Glyphs({ ids }: { ids: string[] }) {
@@ -445,11 +453,15 @@ export function Workouts({
   reschedulePlan,
   discardDraft,
   finishDraft,
+  cloudConnected = false,
+  openCoachModal,
+  coachBusy,
 }: HomeProps & {
   templates: Template[]
   editTemplate: (t: Template) => void
   discardDraft: () => void
   finishDraft: () => void
+  cloudConnected?: boolean
 }) {
   const [details, show] = useState<Plan>()
   const [early, confirm] = useState<Plan>()
@@ -458,10 +470,14 @@ export function Workouts({
   const [confirmDiscard, setConfirmDiscard] = useState(false)
 
   const missed = !lockedUntilCalibration ? missedRecentPlan(data, today) : undefined
-  const calPlan =
-    configured && data.settings?.needsCalibration
-      ? calibration(data.settings.profile, today, data)
-      : undefined
+  const calState = configured ? calibrationStatus(data, today) : undefined
+  const showCalPart1 = Boolean(configured && calState && !calState.part1Done)
+  const showCalPart2 = Boolean(
+    configured && calState && calState.part1Done && calState.part2Required && !calState.part2Done,
+  )
+  const showGeneratePlan = Boolean(
+    configured && calState?.readyForPlan && !data.settings?.activeCycle && openCoachModal,
+  )
 
   const personal = templates
     .filter((t) => !t.date && !t.key.startsWith("plan:"))
@@ -505,8 +521,13 @@ export function Workouts({
             <small className="eyebrow">
               {draft.pausedAt ? (
                 <>
-                  <Pause size={13} style={{ display: "inline", verticalAlign: "-2px" }} /> На паузе
+                  <Pause size={13} style={{ display: "inline", verticalAlign: "-2px" }} />{" "}
+                  {draft.calibration
+                    ? `Калибровка (часть ${draft.calibrationPart ?? (draft.repeat ? 2 : 1)}) на паузе`
+                    : "На паузе"}
                 </>
+              ) : draft.calibration ? (
+                `Идёт калибровка (часть ${draft.calibrationPart ?? (draft.repeat ? 2 : 1)})`
               ) : (
                 "Идёт тренировка"
               )}
@@ -579,20 +600,47 @@ export function Workouts({
         </article>
       )}
 
-      {/* Pre-calibration primary card */}
-      {calPlan && calPlan.ids.length > 0 && !draft && (
+      {/* Pre-calibration Part 1 (Upper body) with 2-3 selectable exercise options per slot */}
+      {showCalPart1 && !draft && (
+        <CalibrationSelectorCard
+          part={1}
+          data={data}
+          today={today}
+          hasDraft={false}
+          cloudConnected={cloudConnected}
+          onStart={(plan) => start(plan)}
+          onPreview={(plan) => show(plan)}
+        />
+      )}
+
+      {/* Calibration Part 2 (Lower body & Core; strictly excludes avoided muscles) */}
+      {showCalPart2 && !draft && (
+        <CalibrationSelectorCard
+          part={2}
+          data={data}
+          today={today}
+          hasDraft={false}
+          cloudConnected={cloudConnected}
+          onStart={(plan) => start(plan)}
+          onPreview={(plan) => show(plan)}
+        />
+      )}
+
+      {/* Ready to generate Cycle 1 monthly plan after calibration completion */}
+      {showGeneratePlan && !draft && openCoachModal && (
         <article className="trainingCard">
-          <div>
-            <small className="dayStamp">Первый шаг · Full Body</small>
-            <Glyphs ids={calPlan.ids} />
-          </div>
-          <button className="planName" onClick={() => show(calPlan)}>
-            <strong>{calPlan.title}</strong>
-            <PlanFacts plan={calPlan} />
-          </button>
-          <small>~8 базовых движений по 2 подхода для подбора стартовых весов программы на месяц.</small>
-          <button className="primary" onClick={() => start(calPlan)}>
-            Начать калибровку
+          <small className="eyebrow">Калибровка готова · Шаг 2</small>
+          <strong>Сформировать персональный план на месяц</strong>
+          <small>
+            На основе ваших результатов калибровки соберём 4-недельную программу с весами и плавной
+            прогрессией.
+          </small>
+          <button
+            className="primary"
+            disabled={coachBusy}
+            onClick={() => openCoachModal("initial")}
+          >
+            {coachBusy ? "Формируем план…" : "Сформировать программу на месяц"}
           </button>
         </article>
       )}
@@ -608,7 +656,7 @@ export function Workouts({
       )}
 
       {[...cards, ...personal].map(({ template, plan }, idx) => {
-        const isPrimaryCard = !draft && !missed && !calPlan && idx === 0 && cards.length > 0
+        const isPrimaryCard = !draft && !missed && !showCalPart1 && !showCalPart2 && idx === 0 && cards.length > 0
         return (
           <article key={template.key + "-" + plan.date} className="trainingCard">
             <div className="between">
@@ -877,6 +925,7 @@ export function TemplateEditor({
   close,
   commit,
   remove,
+  cloudConnected = false,
 }: {
   errorMessage: string
   initial: Template
@@ -885,6 +934,7 @@ export function TemplateEditor({
   close: () => void
   commit: (t: Template) => void
   remove: () => void
+  cloudConnected?: boolean
 }) {
   const [title, rename] = useState(initial.title),
     [items, setItems] = useState(initial.items)
@@ -972,7 +1022,9 @@ export function TemplateEditor({
       </button>
       {(error || errorMessage) && <small role="alert">{error || errorMessage}</small>}
       <small>
-        Шаблоны хранятся только в этом браузере. Указанный вес станет вашей целью при обычной нагрузке.
+        {cloudConnected
+          ? "Шаблоны синхронизируются с вашим аккаунтом. Указанный вес станет вашей целью при обычной нагрузке."
+          : "Шаблоны хранятся только в этом браузере. Указанный вес станет вашей целью при обычной нагрузке."}
       </small>
       <button
         className="primary"

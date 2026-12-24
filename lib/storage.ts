@@ -2,9 +2,19 @@ import { catalog, bodyweight } from "./catalog"
 import type { MealRecord } from "./nutrition"
 import { snapshotSchema, validRecord } from "./validation"
 import { approvalRecordKey } from "./training"
+import { buildMonthlyPlanSnapshot } from "./stats"
 import { createClient } from "@supabase/supabase-js"
 import { z } from "zod"
-import { empty, hasConfiguredPlan, profileSchema, type Data, type Profile, type Workout } from "./model"
+import {
+  empty,
+  hasConfiguredPlan,
+  isoInTimezone,
+  localTimezone,
+  profileSchema,
+  type Data,
+  type Profile,
+  type Workout,
+} from "./model"
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL,
   key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
@@ -19,12 +29,21 @@ export interface Store {
   pending: string[]
   synced?: boolean
   recoveryKey?: string
+  dirtyRevision?: number
+  draftDirty?: boolean
+  draftCleared?: boolean
+  setupDraftDirty?: boolean
+  prefsDirty?: boolean
+  planDirty?: boolean
+  lastSyncedAt?: string
+  activePlanVersion?: number
 }
 
 export class SyncError extends Error {
   constructor(
     public kind: "auth" | "network" | "server" | "invalid",
     message: string,
+    public status?: number,
   ) {
     super(message)
     this.name = "SyncError"
@@ -245,14 +264,52 @@ export function save(id: string, s: Store) {
 }
 
 export function update(prev: Store, next: Store, id: string): Store {
-  if (id === "guest" || prev.data === next.data) return next
-  const before = entries(prev.data),
-    after = entries(next.data)
-  const changed = Object.keys(after).filter((k) => before[k] !== after[k])
-  return { ...next, pending: [...new Set([...prev.pending, ...changed])] }
+  if (id === "guest") return next
+  const dataChanged = prev.data !== next.data
+  const before = dataChanged ? entries(prev.data) : null
+  const after = dataChanged ? entries(next.data) : null
+  const changed =
+    before && after ? Object.keys(after).filter((k) => before[k] !== after[k]) : []
+  const draftChanged = prev.draft !== next.draft
+  const draftDirty = draftChanged ? !!next.draft : prev.draftDirty
+  const draftCleared = draftChanged ? !next.draft && !!prev.draft : prev.draftCleared
+  const planDirty =
+    changed.some((k) => k === "settings" || k.startsWith("workout:") || k.startsWith("approval:")) ||
+    prev.planDirty
+  const anyDirty =
+    changed.length > 0 ||
+    draftChanged ||
+    Boolean(next.setupDraftDirty && !prev.setupDraftDirty) ||
+    Boolean(next.prefsDirty && !prev.prefsDirty) ||
+    Boolean(next.planDirty && !prev.planDirty)
+
+  if (!anyDirty && prev.pending === next.pending) return next
+  return {
+    ...next,
+    pending: [...new Set([...prev.pending, ...changed])],
+    draftDirty,
+    draftCleared,
+    planDirty,
+    dirtyRevision: (prev.dirtyRevision ?? 0) + (anyDirty ? 1 : 0),
+  }
 }
 
-async function postSync(id: string, token: string, body: string): Promise<Response> {
+export function hasPendingChanges(s: Store): boolean {
+  return Boolean(
+    s.pending.length ||
+      s.draftDirty ||
+      s.draftCleared ||
+      s.setupDraftDirty ||
+      s.prefsDirty ||
+      s.planDirty,
+  )
+}
+
+async function sleep(ms: number) {
+  await new Promise((r) => setTimeout(r, ms))
+}
+
+async function postSyncOnce(token: string, body: string): Promise<Response> {
   try {
     return await fetch("/api/sync", {
       method: "POST",
@@ -264,32 +321,189 @@ async function postSync(id: string, token: string, body: string): Promise<Respon
   }
 }
 
-export async function sync(id: string, s: Store, get: () => Store) {
+async function postSyncWithRetry(token: string, body: string): Promise<Response> {
+  const delays = [0, 350, 900]
+  let lastErr: unknown
+  for (let attempt = 0; attempt < delays.length; attempt++) {
+    if (delays[attempt] > 0) await sleep(delays[attempt])
+    try {
+      const res = await postSyncOnce(token, body)
+      if ([502, 503, 504, 429].includes(res.status) && attempt < delays.length - 1) {
+        continue
+      }
+      return res
+    } catch (err) {
+      lastErr = err
+      if (attempt < delays.length - 1) continue
+    }
+  }
+  throw lastErr instanceof SyncError ? lastErr : new SyncError("network", "Нет связи с сервером")
+}
+
+export type HydratedPreferences = {
+  units: "kg" | "t"
+  tiles: Tile[]
+  templates: Template[]
+  tourSeen: boolean
+  timezone: string
+}
+
+export type SyncCallbacks = {
+  onHydratePreferences?: (prefs: HydratedPreferences) => void
+  onHydrateSetupDraft?: (draft: SetupDraft | null) => void
+  calculationSource?: "onboarding" | "calibration" | "manual_edit" | "recalibration" | "algorithm"
+}
+
+type V2SyncResponse = {
+  ok: true
+  syncedAt: string
+  activePlanVersion?: number
+  data: Data
+  draft: Workout | null
+  setupDraft: SetupDraft | null
+  preferences: HydratedPreferences
+}
+
+function isV2Response(value: unknown): value is V2SyncResponse {
+  return Boolean(
+    value &&
+      typeof value === "object" &&
+      !Array.isArray(value) &&
+      (value as Record<string, unknown>).ok === true &&
+      typeof (value as Record<string, unknown>).data === "object",
+  )
+}
+
+export async function sync(
+  id: string,
+  s: Store,
+  get: () => Store,
+  callbacks?: SyncCallbacks,
+): Promise<Store> {
   if (!cloud || id === "guest") return s
+  const sentRevision = s.dirtyRevision ?? 0
   const map = entries(s.data)
   const {
     data: { session },
   } = await cloud.auth.getSession()
-  if (!session || session.user.id !== id) throw new SyncError("auth", "Сеанс недоступен")
+  if (!session || session.user.id !== id) throw new SyncError("auth", "Сеанс недоступен", 401)
+
+  const tz = s.data.settings?.profile.timezone ?? localTimezone()
+  const today = isoInTimezone(new Date(), tz)
+  const pendingSet = new Set(s.pending)
+
+  const changedWorkouts = s.data.history.filter((w) => pendingSet.has("workout:" + w.id))
+  const changedMeasurements = s.data.measurements.filter((m) =>
+    pendingSet.has("measurement:" + m.date),
+  )
+  const changedApprovals = s.data.approvals.filter((a) => pendingSet.has(approvalRecordKey(a)))
+  const changedMeals = (s.data.meals ?? []).filter((m) => pendingSet.has("meal:" + m.id))
+
+  const shouldSendPlan = Boolean(
+    hasConfiguredPlan(s.data) && (s.planDirty || (!s.activePlanVersion && !s.synced)),
+  )
+  const planSnapshot = shouldSendPlan
+    ? buildMonthlyPlanSnapshot(s.data, today, callbacks?.calculationSource ?? "algorithm")
+    : undefined
+
+  const setupDraftPayload = s.setupDraftDirty ? readSetupDraft(id) : undefined
+  const prefsPayload = s.prefsDirty
+    ? {
+        units: readUnits(id),
+        tiles: readTiles(id),
+        templates: readTemplates(id),
+        tourSeen: readTourSeen(id),
+        timezone: tz,
+      }
+    : undefined
+
   const body = JSON.stringify({
+    version: 2,
     owner: id,
-    includeMeals: true,
-    rows: s.pending.map((k) => ({ key: k, payload: map[k] })),
+    today,
+    timezone: tz,
+    ...(pendingSet.has("settings") && s.data.settings ? { settings: s.data.settings } : {}),
+    ...(changedWorkouts.length ? { workouts: changedWorkouts } : {}),
+    ...(s.draftCleared && !s.draft
+      ? { draft: null }
+      : s.draftDirty && s.draft
+        ? { draft: s.draft }
+        : {}),
+    ...(changedMeasurements.length ? { measurements: changedMeasurements } : {}),
+    ...(changedApprovals.length ? { approvals: changedApprovals } : {}),
+    ...(changedMeals.length ? { meals: changedMeals } : {}),
+    ...(s.setupDraftDirty ? { setupDraft: setupDraftPayload } : {}),
+    ...(prefsPayload ? { preferences: prefsPayload } : {}),
+    ...(planSnapshot ? { planSnapshot } : {}),
+    // Include legacy rows only for backward compatibility with older mocked sync servers
+    rows: s.pending.map((k) => ({ key: k, payload: map[k] })).filter((r) => r.payload !== undefined),
   })
-  let res = await postSync(id, session.access_token, body)
+
+  let res = await postSyncWithRetry(session.access_token, body)
   if (res.status === 401) {
     const refreshed = await cloud.auth.refreshSession()
     if (!refreshed.data.session || refreshed.data.session.user.id !== id) {
-      throw new SyncError("auth", "Нужно снова войти в аккаунт")
+      throw new SyncError("auth", "Нужно снова войти в аккаунт", 401)
     }
-    res = await postSync(id, refreshed.data.session.access_token, body)
+    res = await postSyncWithRetry(refreshed.data.session.access_token, body)
   }
   if (res.status === 401 || res.status === 403)
-    throw new SyncError("auth", "Доступ к аккаунту отклонён")
-  if (!res.ok) throw new SyncError("server", "Сервер синхронизации временно недоступен")
-  const remote: EntryMap = await res.json().catch(() => {
+    throw new SyncError("auth", "Доступ к аккаунту отклонён", res.status)
+  if (!res.ok)
+    throw new SyncError("server", "Сервер синхронизации временно недоступен", res.status)
+
+  const json: unknown = await res.json().catch(() => {
     throw new SyncError("invalid", "Некорректный ответ сервера")
   })
+
+  const current = get()
+  const hadNewerLocalChanges = (current.dirtyRevision ?? 0) > sentRevision
+
+  if (isV2Response(json)) {
+    if (!hadNewerLocalChanges) {
+      callbacks?.onHydratePreferences?.(json.preferences)
+      callbacks?.onHydrateSetupDraft?.(json.setupDraft)
+      return {
+        ...current,
+        data: json.data,
+        draft: json.draft ?? undefined,
+        pending: [],
+        draftDirty: false,
+        draftCleared: false,
+        setupDraftDirty: false,
+        prefsDirty: false,
+        planDirty: false,
+        synced: true,
+        lastSyncedAt: json.syncedAt,
+        activePlanVersion: json.activePlanVersion,
+      }
+    }
+
+    // Newer local edits occurred while sync was in-flight: preserve local mutations and re-sync.
+    const latest = entries(current.data)
+    const remainingPending = current.pending.filter(
+      (k) => !s.pending.includes(k) || latest[k] !== map[k],
+    )
+    const mergedMap = entries(json.data)
+    for (const k of remainingPending) {
+      if (latest[k]) {
+        mergedMap[k] = k.startsWith("measurement:")
+          ? { ...mergedMap[k], ...latest[k] }
+          : latest[k]
+      }
+    }
+    return {
+      ...current,
+      data: parseEntries(mergedMap),
+      pending: remainingPending,
+      synced: true,
+      lastSyncedAt: json.syncedAt,
+      activePlanVersion: json.activePlanVersion,
+    }
+  }
+
+  // Legacy EntryMap response compatibility
+  const remote = json as EntryMap
   if (
     !remote ||
     typeof remote !== "object" ||
@@ -297,15 +511,25 @@ export async function sync(id: string, s: Store, get: () => Store) {
     Object.entries(remote).some(([k, value]) => !validRecord(k, value))
   )
     throw new SyncError("invalid", "Некорректный снимок данных")
-  const current = get(),
-    latest = entries(current.data)
+  const latest = entries(current.data)
   const pending = current.pending.filter((k) => !s.pending.includes(k) || latest[k] !== map[k])
   for (const k of pending)
     remote[k] = k.startsWith("measurement:") ? { ...remote[k], ...latest[k] } : latest[k]
-  return { ...current, data: parseEntries(remote), pending, synced: true }
+  return {
+    ...current,
+    data: parseEntries(remote),
+    pending,
+    draftDirty: false,
+    draftCleared: false,
+    setupDraftDirty: false,
+    prefsDirty: false,
+    planDirty: false,
+    synced: true,
+    lastSyncedAt: new Date().toISOString(),
+  }
 }
 
-// Device-only preferences have their own version and never enter the sync queue.
+// Device-first preferences (also synced to user_profiles / workout_templates when authenticated).
 export const defaultTiles = ["rings", "volume", "time", "history"] as const
 export const tileNames = {
   rings: "За неделю",

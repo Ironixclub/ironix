@@ -29,11 +29,12 @@ import {
   type Station,
   type Workout,
 } from "@/lib/model"
-import { calibration, generate, isPaused } from "@/lib/program"
+import { calibration, calibrationStatus, generate, isPaused } from "@/lib/program"
 import { exercise, goals } from "@/lib/catalog"
 import { defaultLoadMode, last, loadModeLabels } from "@/lib/training"
 import { Details, ExRow, Library, Modal, alternatives } from "./Shared"
 import { PlanDetails } from "./Workouts"
+import { CalibrationSelectorCard } from "./CoachPanel"
 
 export type Screen =
   | "home"
@@ -66,6 +67,10 @@ export type HomeProps = {
   saveStations: (stations: Station[], defaultStations?: Record<string, string>) => void
   savePlanOverride: (date: string, override?: PlanOverride) => void
   reschedulePlan: (originalDate: string, targetDate?: string) => void
+  openCoachModal?: (mode: "initial" | "next_cycle") => void
+  coachBusy?: boolean
+  coachFeedback?: string
+  hasCloudAuth?: boolean
 }
 
 function DemoPreviewModal({
@@ -126,12 +131,17 @@ function DemoPreviewModal({
 }
 
 export function Home(props: Parameters<typeof Summary>[0] & { hasSetupDraft: boolean }) {
-  const { configured, draft, data, today, go, start, review, postpone, plans } = props
+  const { configured, draft, data, today, go, start, review, postpone, plans, openCoachModal, coachBusy, hasCloudAuth } = props
   const [calPreview, setCalPreview] = useState<Plan>()
-  const calibrationPlan =
-    configured && data.settings?.needsCalibration
-      ? calibration(data.settings.profile, today, data)
-      : undefined
+  const calState = configured ? calibrationStatus(data, today) : undefined
+  const showCalibration = Boolean(configured && data.settings?.needsCalibration && calState?.nextPart)
+  const readyForInitialCycle = Boolean(
+    configured &&
+      calState?.readyForPlan &&
+      !data.settings?.activeCycle &&
+      !draft &&
+      openCoachModal,
+  )
   const next = plans.find(
     (x) =>
       x.date > today &&
@@ -156,7 +166,7 @@ export function Home(props: Parameters<typeof Summary>[0] & { hasSetupDraft: boo
       )}
       {configured &&
         !draft &&
-        !calibrationPlan &&
+        !showCalibration &&
         next &&
         data.history.some((w) => w.date === today) && (
           <button className="nextSession" onClick={() => go("plan")}>
@@ -167,25 +177,32 @@ export function Home(props: Parameters<typeof Summary>[0] & { hasSetupDraft: boo
             <ChevronRight />
           </button>
         )}
-      {calibrationPlan && calibrationPlan.ids.length > 0 && (
+      {showCalibration && calState?.nextPart && (
+        <CalibrationSelectorCard
+          part={calState.nextPart}
+          data={data}
+          today={today}
+          hasDraft={!!draft}
+          cloudConnected={hasCloudAuth}
+          onStart={(plan) => start(plan)}
+          onOpenDraft={() => go("workouts")}
+          onPreview={(plan) => setCalPreview(plan)}
+        />
+      )}
+      {readyForInitialCycle && openCoachModal && (
         <article className="trainingCard">
-          <small className="eyebrow">
-            Первый шаг · Full Body · {countExercises(calibrationPlan.ids.length)}
-          </small>
-          <strong>Калибровочная тренировка</strong>
+          <small className="eyebrow">Калибровка завершена</small>
+          <strong>Сформировать программу на месяц</strong>
           <small>
-            По 2 комфортных подхода в базовых движениях — жимы, тяги и ноги. По результатам соберём
-            персональную программу на месяц.
+            Оба этапа калибровки готовы. Составим 4-недельный план с весами, повторениями и плавной
+            прогрессией{hasCloudAuth ? " через AI-тренера DeepSeek или базовый алгоритм" : ""}.
           </small>
-          <small>
-            {calibrationPlan.ids.length} упр. · {calibrationPlan.ids.length * 2} подх. · ≈{" "}
-            {calibrationPlan.minutes} мин
-          </small>
-          <button className="primary" onClick={() => (draft ? go("workouts") : start(calibrationPlan))}>
-            {draft ? "Перейти к активной тренировке" : "Начать калибровку"}
-          </button>
-          <button className="secondary" onClick={() => setCalPreview(calibrationPlan)}>
-            Посмотреть упражнения
+          <button
+            className="primary"
+            disabled={coachBusy}
+            onClick={() => openCoachModal("initial")}
+          >
+            {coachBusy ? "Формируем программу…" : "Составить план на месяц"}
           </button>
         </article>
       )}
@@ -322,6 +339,13 @@ export function Plans(
           <h1>План</h1>
           <small>
             4 недели · {goals[data.settings!.profile.goal]}
+            {data.settings?.activeCycle
+              ? ` · Цикл №${data.settings.activeCycle.cycleNumber} (${
+                  data.settings.activeCycle.source === "deepseek"
+                    ? "AI DeepSeek"
+                    : "Алгоритм IRONIX"
+                })`
+              : ""}
             {programPaused ? " · программа на паузе" : ""}
           </small>
         </div>

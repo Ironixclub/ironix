@@ -154,7 +154,7 @@ test("calibration respects equipment, focus, preferred style, and blocked muscle
   }
   const first = calibration(p, today, data)
   assert.equal(first.ids[0], "dbbench")
-  assert.equal(first.ids.length, 8)
+  assert.ok(first.ids.length >= 4 && first.ids.length <= 6)
   assert.equal(first.target.sets, 2)
   assert.equal(first.target.rir, 3)
   const w = createWorkout(data, today, first)

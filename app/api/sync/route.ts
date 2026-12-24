@@ -1,75 +1,92 @@
-import { validRecord } from "../../../lib/validation"
-import { createClient } from "@supabase/supabase-js"
-import { z } from "zod"
+import {
+  authenticateRequest,
+  noStoreHeaders,
+  syncUserBackend,
+  type V2SyncInput,
+} from "@/lib/server-supabase"
+import { syncRequestSchema, validRecord } from "@/lib/validation"
+import type { Approval, Measurement, Settings, Workout } from "@/lib/model"
+import type { MealRecord } from "@/lib/nutrition"
 
-const requestSchema = z.object({
-  owner: z.uuid(),
-  includeMeals: z.boolean().optional(),
-  rows: z.array(
-    z.object({
-      key: z.string().regex(/^(settings|(approval|measurement|workout|meal):[a-zA-Z0-9-]+)$/),
-      payload: z.record(z.string(), z.unknown()),
-    }),
-  ),
-})
-
-// The user JWT is also forwarded to Postgres so RLS applies to each query.
+// User JWT is forwarded to Postgres so RLS applies to every single query.
 export async function POST(req: Request) {
-  const auth = req.headers.get("authorization")
-  if (!auth?.startsWith("Bearer ")) return new Response(null, { status: 401 })
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL,
-    key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
-  if (!url || !key) return new Response(null, { status: 503 })
-  const api = createClient(url, key, {
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-    global: { headers: { Authorization: auth } },
-  })
-  const {
-    data: { user },
-    error,
-  } = await api.auth.getUser(auth.slice(7))
-  if (error || !user) return new Response(null, { status: 401 })
-  const body = requestSchema.safeParse(await req.json().catch(() => null))
-  if (!body.success) return new Response(null, { status: 400 })
-  if (user.id !== body.data.owner) return new Response(null, { status: 403 })
-  if (body.data.rows.some((row) => !validRecord(row.key, row.payload)))
-    return new Response(null, { status: 400 })
-  const table = () => api.from("athlete_records")
-  if (body.data.rows.length) {
-    // Older/offline clients may have only some measurements for a day.
-    const keys = body.data.rows
-      .filter((row) => row.key.startsWith("measurement:"))
-      .map((row) => row.key)
-    const existing = new Map<string, Record<string, unknown>>()
-    for (let i = 0; i < keys.length; i += 100) {
-      const { data, error } = await table()
-        .select("key,payload")
-        .eq("owner", user.id)
-        .in("key", keys.slice(i, i + 100))
-      if (error) return new Response(null, { status: 502 })
-      for (const row of data) existing.set(row.key, row.payload)
-    }
-    const { error } = await table().upsert(
-      body.data.rows.map(({ key, payload }) => ({
-        key,
-        payload: existing.has(key) ? { ...existing.get(key), ...payload } : payload,
-        owner: user.id,
-      })),
-      { onConflict: "owner,key" },
+  const auth = await authenticateRequest(req)
+  if (!auth.ok) return new Response(null, { status: auth.status, headers: noStoreHeaders })
+  const { api, user } = auth
+
+  const parsed = syncRequestSchema.safeParse(await req.json().catch(() => null))
+  if (!parsed.success) {
+    return Response.json(
+      { error: "invalid_sync_payload" },
+      { status: 400, headers: noStoreHeaders },
     )
-    if (error) return new Response(null, { status: 502 })
   }
+
+  if (user.id !== parsed.data.owner) {
+    return new Response(null, { status: 403, headers: noStoreHeaders })
+  }
+
+  // Structured v2 backend sync
+  if ("version" in parsed.data && parsed.data.version === 2) {
+    const result = await syncUserBackend(api, user.id, parsed.data as V2SyncInput)
+    if (!result.ok) {
+      return Response.json(
+        { error: result.error },
+        { status: result.status, headers: noStoreHeaders },
+      )
+    }
+    return Response.json(result, { headers: noStoreHeaders })
+  }
+
+  // Legacy KV sync compatibility path (also dual-writes valid records into normalized tables)
+  const legacy = parsed.data
+  const rows = legacy.rows ?? []
+  if (rows.some((row) => !validRecord(row.key, row.payload))) {
+    return new Response(null, { status: 400, headers: noStoreHeaders })
+  }
+
+  const v2Input: V2SyncInput = {
+    version: 2,
+    owner: user.id,
+    workouts: [],
+    measurements: [],
+    approvals: [],
+    meals: [],
+  }
+  for (const row of rows) {
+    if (row.key === "settings") v2Input.settings = row.payload as unknown as Settings
+    else if (row.key.startsWith("workout:")) v2Input.workouts!.push(row.payload as unknown as Workout)
+    else if (row.key.startsWith("measurement:"))
+      v2Input.measurements!.push(row.payload as unknown as Measurement)
+    else if (row.key.startsWith("approval:"))
+      v2Input.approvals!.push(row.payload as unknown as Approval)
+    else if (row.key.startsWith("meal:")) v2Input.meals!.push(row.payload as unknown as MealRecord)
+  }
+
+  if (rows.length) {
+    const syncRes = await syncUserBackend(api, user.id, v2Input)
+    if (!syncRes.ok) {
+      return Response.json(
+        { error: syncRes.error },
+        { status: syncRes.status, headers: noStoreHeaders },
+      )
+    }
+  }
+
+  const table = () => api.from("athlete_records")
   const remote: Record<string, object> = {}
+  const includeMeals = "includeMeals" in legacy ? Boolean(legacy.includeMeals) : false
   for (let start = 0; ; start += 500) {
     const { data, error } = await table()
       .select("key,payload")
       .eq("owner", user.id)
       .order("key")
       .range(start, start + 499)
-    if (error) return new Response(null, { status: 502 })
-    for (const row of data)
-      if (body.data.includeMeals || !row.key.startsWith("meal:")) remote[row.key] = row.payload
+    if (error) return new Response(null, { status: 502, headers: noStoreHeaders })
+    for (const row of data) {
+      if (includeMeals || !row.key.startsWith("meal:")) remote[row.key] = row.payload
+    }
     if (data.length < 500) break
   }
-  return Response.json(remote, { headers: { "Cache-Control": "private, no-store" } })
+  return Response.json(remote, { headers: noStoreHeaders })
 }

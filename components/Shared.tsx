@@ -375,8 +375,14 @@ export function Library({
   useEffect(() => {
     remember?.({ query, filter, equipment, mine })
   }, [query, filter, equipment, mine, remember])
-  const normalize = (text: string) => text.toLowerCase().replaceAll("ё", "е").trim()
-  const words = normalize(query).split(/\s+/)
+  const normalize = (text: string) =>
+    text
+      .toLowerCase()
+      .replaceAll("ё", "е")
+      .replace(/[-–—/.,()]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+  const words = normalize(query).split(" ").filter(Boolean)
   const result = catalog.filter(
     (e) =>
       (!light || e.level === 0) &&
@@ -386,9 +392,15 @@ export function Library({
       (!filter || e.main === filter) &&
       (!mine || !data.settings || allowed(e, data.settings.profile)) &&
       words.every((word) =>
-        normalize([e.name, muscles[e.main], ...e.equipment.map((i) => gear[i])].join(" ")).includes(
-          word,
-        ),
+        normalize(
+          [
+            e.name,
+            e.id,
+            muscles[e.main],
+            ...e.secondary.map((g) => muscles[g]),
+            ...e.equipment.map((i) => gear[i]),
+          ].join(" "),
+        ).includes(word),
       ) &&
       !exclude.includes(e.id),
   )
@@ -479,7 +491,19 @@ export function Library({
             )}
           </div>
         ))}
-        {!result.length && <p>Ничего не найдено. Измените поиск или фильтры.</p>}
+        {!result.length && (
+          <div className="stack" style={{ gap: 8 }}>
+            <p>
+              Ничего не найдено.
+              {mine ? " Фильтр «Под мой профиль» скрывает упражнения вне вашего оборудования, уровня или с ограничениями." : " Измените поиск или фильтры."}
+            </p>
+            {mine && !choose && (
+              <button type="button" className="secondary self-start" onClick={() => toggle(false)}>
+                Показать весь каталог
+              </button>
+            )}
+          </div>
+        )}
       </div>
       {detail && (
         <Details

@@ -4,6 +4,7 @@ import {
   ChartNoAxesCombined,
   ChevronRight,
   Check,
+  Download,
   Dumbbell,
   House,
   LogIn,
@@ -382,10 +383,15 @@ export function ProfilePage({
   logout,
   status,
   syncState,
+  lastSyncedAt,
+  activePlanVersion,
+  timezone,
   retrySync,
   unblock,
   saveStations,
   clearLocal,
+  onExport,
+  onDeleteAccount,
   inOverlay = false,
   onReturnToSetup,
 }: {
@@ -396,10 +402,15 @@ export function ProfilePage({
   logout: () => void
   status: string
   syncState: "local" | "syncing" | "synced" | "pending" | "error"
+  lastSyncedAt?: string
+  activePlanVersion?: number
+  timezone?: string
   retrySync: () => void
   unblock: (id: string) => void
   saveStations: (stations: Station[]) => void
   clearLocal: () => void
+  onExport?: () => Promise<void>
+  onDeleteAccount?: () => Promise<string | null>
   friends: boolean
   units: "kg" | "t"
   changeUnits: (v: "kg" | "t") => void
@@ -417,6 +428,11 @@ export function ProfilePage({
   const [field, input] = useState("")
   const [issue, warn] = useState("")
   const [confirmClear, setConfirmClear] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deleteText, setDeleteText] = useState("")
+  const [deleteBusy, setDeleteBusy] = useState(false)
+  const [deleteError, setDeleteError] = useState("")
+  const [exportBusy, setExportBusy] = useState(false)
   const [editingStation, setEditingStation] = useState<Station | null>(null)
   const [stationName, setStationName] = useState("")
 
@@ -584,12 +600,8 @@ export function ProfilePage({
         </div>
         <div className={syncState === "error" ? "alertBox" : "noticeBox"} role="status">
           <div className="between wrap">
-            <b>
-              {email && !inOverlay && (syncState === "error" || syncState === "pending")
-                ? "Хранение черновика"
-                : status}
-            </b>
-            {email && inOverlay && (syncState === "error" || syncState === "pending") && (
+            <b>{status}</b>
+            {email && (syncState === "error" || syncState === "pending") && (
               <button className="link" onClick={retrySync}>
                 <RefreshCw size={15} />
                 Повторить
@@ -598,7 +610,20 @@ export function ProfilePage({
           </div>
           <small>
             {email
-              ? "Незавершённый черновик тренировки хранится только на этом устройстве до сохранения."
+              ? [
+                  "Незавершённые тренировки и калибровки сохраняются на сервере при наличии связи.",
+                  lastSyncedAt
+                    ? "Последняя синхронизация: " +
+                      new Date(lastSyncedAt).toLocaleTimeString("ru-RU", {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })
+                    : "",
+                  timezone ? "Пояс: " + timezone : "",
+                  activePlanVersion ? "План v" + activePlanVersion : "",
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
               : "Тренировки сохранятся только в этом браузере. При очистке данных сайта они будут удалены."}
           </small>
         </div>
@@ -632,10 +657,40 @@ export function ProfilePage({
         ) : (
           <small>Облачный вход не подключён — доступен локальный режим.</small>
         )}
+        {email && cloud && onExport && (
+          <button
+            className="secondary"
+            disabled={exportBusy}
+            onClick={async () => {
+              setExportBusy(true)
+              try {
+                await onExport()
+              } finally {
+                setExportBusy(false)
+              }
+            }}
+          >
+            <Download size={16} />
+            {exportBusy ? "Готовим экспорт…" : "Экспорт данных (JSON)"}
+          </button>
+        )}
         <button className="link danger self-start" onClick={() => setConfirmClear(true)}>
           <Trash2 size={15} />
           Очистить данные на этом устройстве
         </button>
+        {email && cloud && onDeleteAccount && (
+          <button
+            className="link danger self-start"
+            onClick={() => {
+              setDeleteText("")
+              setDeleteError("")
+              setConfirmDelete(true)
+            }}
+          >
+            <Trash2 size={15} />
+            Удалить аккаунт и все данные
+          </button>
+        )}
       </section>
 
       {configured && p && (
@@ -667,6 +722,42 @@ export function ProfilePage({
             При болезни или отпуске поставьте программу на паузу — серия не прервётся. Это отдельно от
             паузы внутри активного занятия.
           </small>
+          <div className="noticeBox stack" style={{ gap: 8, marginTop: 4 }}>
+            <b>AI-тренер и штанга</b>
+            <label className="row" style={{ gap: 8, alignItems: "flex-start" }}>
+              <input
+                type="checkbox"
+                checked={!!p.aiConsent}
+                onChange={(e) =>
+                  changeProfile({
+                    ...p,
+                    aiConsent: e.target.checked,
+                    aiConsentAt: e.target.checked ? new Date().toISOString() : undefined,
+                  })
+                }
+              />
+              <small>
+                Согласие на обезличенную обработку тренировочных параметров AI-тренером DeepSeek
+                (только при составлении и анализе месячного плана).
+              </small>
+            </label>
+            <div className="between wrap" style={{ gap: 6 }}>
+              <small>Вес грифа по умолчанию</small>
+              <div className="row" style={{ gap: 6 }}>
+                {[20, 15, 10].map((kg) => (
+                  <button
+                    key={kg}
+                    type="button"
+                    className={"chip " + ((p.barbellKg ?? 20) === kg ? "on" : "")}
+                    style={{ minHeight: 30, fontSize: 12 }}
+                    onClick={() => changeProfile({ ...p, barbellKg: kg })}
+                  >
+                    {kg} кг
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
           {p.age >= 19 && <Energy key={[p.age, p.height, p.weight].join("-")} profile={p} />}
         </section>
       )}
@@ -763,6 +854,42 @@ export function ProfilePage({
             Удалить локальные данные
           </button>
           <button className="secondary" onClick={() => setConfirmClear(false)}>
+            Отмена
+          </button>
+        </Modal>
+      )}
+
+      {confirmDelete && onDeleteAccount && (
+        <Modal title="Удалить аккаунт и все данные?" close={() => setConfirmDelete(false)}>
+          <p>
+            Все ваши тренировки, калибровки, планы, замеры, шаблоны и связи с друзьями будут удалены
+            без возможности восстановления. Чтобы подтвердить, введите <b>УДАЛИТЬ</b>.
+          </p>
+          <label>
+            Подтверждение
+            <input
+              value={deleteText}
+              onChange={(e) => setDeleteText(e.target.value)}
+              placeholder="УДАЛИТЬ"
+            />
+          </label>
+          {deleteError && <small role="alert">{deleteError}</small>}
+          <button
+            className="primary"
+            disabled={deleteBusy || deleteText.trim().toUpperCase() !== "УДАЛИТЬ"}
+            style={{ background: "var(--color-ember)", borderColor: "var(--color-ember)" }}
+            onClick={async () => {
+              setDeleteBusy(true)
+              setDeleteError("")
+              const err = await onDeleteAccount()
+              setDeleteBusy(false)
+              if (err) setDeleteError(err)
+              else setConfirmDelete(false)
+            }}
+          >
+            {deleteBusy ? "Удаляем…" : "Удалить навсегда"}
+          </button>
+          <button className="secondary" onClick={() => setConfirmDelete(false)}>
             Отмена
           </button>
         </Modal>

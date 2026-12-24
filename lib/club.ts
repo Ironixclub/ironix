@@ -1,13 +1,25 @@
 import { add } from "./model"
 
-export const clubEnabled = process.env.NEXT_PUBLIC_CLUB_ENABLED === "1"
+export const clubEnabled = process.env.NEXT_PUBLIC_CLUB_ENABLED !== "0"
+
+export type ClubVisibility = {
+  showName: boolean
+  showStreak: boolean
+  showFlame: boolean
+  showAttendance: boolean
+}
 
 export type ClubMember = {
   id: string
   direction: "incoming" | "outgoing" | "accepted"
   visible: boolean
+  showName: boolean
+  showStreak: boolean
+  showFlame: boolean
+  showAttendance: boolean
   displayName: string
   streak: number
+  workouts30d: number
   compliantDays: string[]
   sharedFlame: number
 }
@@ -18,10 +30,12 @@ export type ClubInvite = {
   usedBy: string | null
 }
 
-export type ClubState = {
+export type ClubState = ClubVisibility & {
   visible: boolean
   displayName: string
   streak: number
+  workouts30d: number
+  timezone: string
   invites: ClubInvite[]
   members: ClubMember[]
   blocked: string[]

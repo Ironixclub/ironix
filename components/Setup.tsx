@@ -1,8 +1,9 @@
 import { useState } from "react"
 import { AlertTriangle, ArrowLeft, Check, ChevronRight } from "lucide-react"
-import { gear, goals, groups, levels, muscles, type Muscle } from "@/lib/catalog"
+import { catalog, gear, goals, groups, levels, muscles, type Muscle } from "@/lib/catalog"
 import {
   add,
+  localTimezone,
   parseMeasurement,
   profileSchema,
   starter,
@@ -164,6 +165,7 @@ export function Setup({
   today,
   save,
   cancel,
+  onDraftChange,
 }: {
   userId: string
   data: Data
@@ -171,6 +173,7 @@ export function Setup({
   today: string
   save: (p: Profile, mode: "gradual" | "dedicated", bodyFat?: number) => void
   cancel: () => void
+  onDraftChange?: () => void
 }) {
   const configured = !!profile?.name && profileSchema.safeParse(profile).success
   const [initialDraft] = useState(() => readSetupDraft(userId))
@@ -194,6 +197,7 @@ export function Setup({
   const [confirmExit, setConfirmExit] = useState(false)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [error, setError] = useState("")
+  const [exSearch, setExSearch] = useState("")
   const [figureGroup, setFigureGroup] = useState<"m" | "f">(
     () => (p.sex === "female" || p.buildView?.startsWith("f") ? "f" : "m"),
   )
@@ -210,6 +214,7 @@ export function Setup({
       rawFields: nextRaw,
       open,
     })
+    onDraftChange?.()
   }
 
   const choice = formatChoice(p, data)
@@ -349,6 +354,7 @@ export function Setup({
       ...finalProfile,
       name: finalProfile.name.trim(),
       buildView: finalProfile.age >= 19 ? finalProfile.buildView : undefined,
+      timezone: finalProfile.timezone ?? localTimezone(),
       start: today,
     })
     if (!result.success) {
@@ -847,6 +853,142 @@ export function Setup({
                   </select>
                 </label>
               )}
+              {p.style === "groups" && p.days.length > 0 && (
+                <div className="panel content stack" style={{ gap: 10, marginTop: 8 }}>
+                  <div className="between wrap">
+                    <div>
+                      <b>Свой сплит по дням недели</b>
+                      <small style={{ display: "block" }}>
+                        Назначьте мышечные группы каждому дню или оставьте пустым для готового сплита.
+                      </small>
+                    </div>
+                    {p.customSplit && Object.keys(p.customSplit).length > 0 && (
+                      <button
+                        type="button"
+                        className="link"
+                        onClick={() => edit({ customSplit: undefined })}
+                      >
+                        Сбросить
+                      </button>
+                    )}
+                  </div>
+                  {p.days.map((dayIdx) => {
+                    const key = String(dayIdx)
+                    const assigned = (p.customSplit?.[key] ?? []) as Muscle[]
+                    return (
+                      <div key={key} className="stack" style={{ gap: 6 }}>
+                        <small>
+                          <b>{weekDays[dayIdx]}</b>
+                          {assigned.length
+                            ? " · " + assigned.map((m) => muscles[m]).join(", ")
+                            : " · автоматически"}
+                        </small>
+                        <div className="row wrap" style={{ gap: 6 }}>
+                          {groups
+                            .filter((m) => !p.avoid.includes(m))
+                            .map((m) => {
+                              const on = assigned.includes(m)
+                              return (
+                                <button
+                                  key={m}
+                                  type="button"
+                                  className={"chip " + (on ? "on" : "")}
+                                  aria-pressed={on}
+                                  style={{ minHeight: 32, fontSize: 12 }}
+                                  onClick={() => {
+                                    const nextList = toggle(assigned, m)
+                                    const nextSplit = { ...(p.customSplit ?? {}) }
+                                    if (nextList.length) nextSplit[key] = nextList
+                                    else delete nextSplit[key]
+                                    edit({
+                                      customSplit: Object.keys(nextSplit).length
+                                        ? nextSplit
+                                        : undefined,
+                                    })
+                                  }}
+                                >
+                                  {muscles[m]}
+                                </button>
+                              )
+                            })}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+              <div className="stack" style={{ gap: 6, marginTop: 8 }}>
+                <h3>Разнообразие упражнений</h3>
+                <div className="optionTabs">
+                  {(
+                    [
+                      ["stable", "Стабильно"],
+                      ["balanced", "Баланс"],
+                      ["varied", "Разнообразно"],
+                    ] as const
+                  ).map(([val, label]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      aria-pressed={(p.variety ?? "balanced") === val}
+                      onClick={() => edit({ variety: val })}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <small>
+                  Стабильно — минимум ротаций для точного прогресса весов. Разнообразно — больше
+                  вариаций между тренировками.
+                </small>
+              </div>
+              <details className="technique" style={{ marginTop: 6 }}>
+                <summary>
+                  Предпочтительные упражнения
+                  {p.selectedExercises?.length ? ` (${p.selectedExercises.length})` : " (необязательно)"}
+                </summary>
+                <div className="stack" style={{ gap: 8, marginTop: 8 }}>
+                  <input
+                    type="search"
+                    aria-label="Поиск упражнений для программы"
+                    placeholder="Найти упражнение (например, жим штанги лёжа)"
+                    value={exSearch}
+                    onChange={(e) => setExSearch(e.target.value)}
+                  />
+                  <div className="row wrap" style={{ gap: 6 }}>
+                    {catalog
+                      .filter((ex) => {
+                        if ([ex.main, ...ex.secondary].some((g) => p.avoid.includes(g))) return false
+                        const q = exSearch.trim().toLowerCase().replaceAll("ё", "е")
+                        if (!q) return true
+                        return [ex.name, muscles[ex.main]]
+                          .join(" ")
+                          .toLowerCase()
+                          .replaceAll("ё", "е")
+                          .includes(q)
+                      })
+                      .slice(0, exSearch.trim() ? 69 : 30)
+                      .map((ex) => {
+                        const picked = (p.selectedExercises ?? []).includes(ex.id)
+                        return (
+                          <button
+                            key={ex.id}
+                            type="button"
+                            className={"chip " + (picked ? "on" : "")}
+                            aria-pressed={picked}
+                            onClick={() =>
+                              edit({
+                                selectedExercises: toggle(p.selectedExercises ?? [], ex.id),
+                              })
+                            }
+                          >
+                            {ex.name}
+                          </button>
+                        )
+                      })}
+                  </div>
+                </div>
+              </details>
             </>
           )}
 
@@ -1050,6 +1192,7 @@ export function Setup({
             className="outline danger"
             onClick={() => {
               clearSetupDraft(userId)
+              onDraftChange?.()
               setConfirmExit(false)
               cancel()
             }}

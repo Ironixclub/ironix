@@ -27,6 +27,14 @@ export const profileSchema = z.object({
   minutes: z.number().min(20).max(120),
   splitStart: z.number().int().min(0).max(3).optional(),
   style: z.enum(["auto", "full", "split", "ppl", "groups"]).optional(),
+  variety: z.enum(["stable", "balanced", "varied"]).optional(),
+  selectedExercises: z.array(z.string().min(1).max(60)).max(30).optional(),
+  customSplit: z.record(z.string().min(1).max(40), z.array(z.string().min(1).max(60)).max(20)).optional(),
+  aiConsent: z.boolean().optional(),
+  aiConsentAt: z.string().max(64).optional(),
+  barbellKg: z.number().min(5).max(50).optional(),
+  plateInventory: z.array(z.number().min(0.25).max(50)).max(12).optional(),
+  timezone: z.string().min(1).max(64).optional(),
   otherGear: z.string().max(160).optional(),
   focus: z.array(z.enum(groups)),
   gear: z
@@ -79,6 +87,7 @@ export type Plan = {
   repeat?: boolean
   reason?: string
   calibration?: boolean
+  calibrationPart?: 1 | 2
   originalDate?: string
   date: string
   title: string
@@ -127,6 +136,8 @@ export type Workout = {
   repeat?: boolean
   light?: boolean
   calibration?: boolean
+  calibrationPart?: 1 | 2
+  skippedExercises?: string[]
   autoRest?: boolean
   id: string
   title: string
@@ -176,12 +187,130 @@ export function parseMeasurement(field: Exclude<keyof Measurement, "date">, text
         : n >= 1 && n <= 500
   return ok ? n : undefined
 }
+export type CycleGoal = {
+  attendanceTargetSessions: number
+  plannedTotalSessions: number
+  strengthGuidance: string
+  focusGuidance: string
+  disclaimer: string
+}
+export type AiPlanExercise = {
+  id: string
+  sets: number
+  repsLow: number
+  repsHigh: number
+  kg?: number
+  rest: number
+  rir: number
+  note?: string
+}
+export type AiPlanDay = {
+  weekNumber: number
+  date: string
+  title: string
+  reason?: string
+  isDeload?: boolean
+  minutes: number
+  exercises: AiPlanExercise[]
+}
+export type AiMonthlyPlanPayload = {
+  cycleNumber: number
+  startDate: string
+  endDate: string
+  summary: string
+  progressionRule: string
+  days: AiPlanDay[]
+}
+export type ComparableExerciseDelta = {
+  exerciseId: string
+  exerciseName: string
+  stationId: string
+  loadMode: string
+  startDate: string
+  endDate: string
+  startKg: number
+  startReps: number
+  startE1rm: number | null
+  endKg: number
+  endReps: number
+  endE1rm: number | null
+  deltaKg: number
+  deltaReps: number
+  deltaPct: number | null
+}
+export type CycleFactualMetrics = {
+  cycleNumber: number
+  startDate: string
+  endDate: string
+  plannedSessions: number
+  completedPlannedSessions: number
+  totalWorkouts: number
+  adherencePct: number
+  totalVolumeKg: number
+  totalWorkingSets: number
+  totalWorkingReps: number
+  comparableExercises: ComparableExerciseDelta[]
+  bodyWeight: {
+    startKg: number
+    endKg: number
+    deltaKg: number
+    count: number
+  } | null
+  painEvents: { count: number; exercises: string[] }
+  skippedExercisesCount: number
+  repeatCalibrationDone: boolean
+  insufficientData: string[]
+}
+export type CycleAiAnalysis = {
+  summary: string
+  observations: string[]
+  possibleCauses: string[]
+  recommendations: string[]
+  nextCycleFocus: string
+  safetyNotes: string[]
+}
+export type TrainingCycle = {
+  id: string
+  cycleNumber: number
+  status: "calibrating" | "active" | "review_due" | "completed"
+  startDate: string
+  endDate: string
+  planVersion?: number
+  source: "deepseek" | "algorithm"
+  modelUsed?: string
+  goals: CycleGoal
+  planPayload: AiMonthlyPlanPayload
+  coachSummary: string
+  promptTokens?: number
+  completionTokens?: number
+  cachedTokens?: number
+  estimatedCostUsd?: number
+  createdAt?: string
+}
+export type CycleReport = {
+  id: string
+  cycleId: string
+  cycleNumber: number
+  reportDate: string
+  factualMetrics: CycleFactualMetrics
+  aiAnalysis: CycleAiAnalysis
+  source: "deepseek" | "algorithm"
+  modelUsed?: string
+  promptTokens?: number
+  completionTokens?: number
+  cachedTokens?: number
+  estimatedCostUsd?: number
+}
 export type Settings = {
   nutritionGoals?: Nutrients
   restDays?: string[]
   remindAfter?: string
+  planVersion?: number
   needsCalibration?: boolean
   calibrationMode?: "gradual" | "dedicated"
+  activeCycle?: TrainingCycle
+  cycleHistory?: TrainingCycle[]
+  cycleReports?: CycleReport[]
   stations?: Station[]
   defaultStations?: Record<string, string>
   planOverrides?: Record<string, PlanOverride>
@@ -213,6 +342,32 @@ export const empty = (): Data => ({ history: [], measurements: [], approvals: []
 export const pad = (n: number) => String(n).padStart(2, "0")
 export const iso = (d = new Date()) =>
   [d.getFullYear(), pad(d.getMonth() + 1), pad(d.getDate())].join("-")
+export function localTimezone(): string {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
+    return tz && tz.length <= 64 ? tz : "UTC"
+  } catch {
+    return "UTC"
+  }
+}
+export function isoInTimezone(date = new Date(), timeZone?: string): string {
+  if (!timeZone) return iso(date)
+  try {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(date)
+    const y = parts.find((p) => p.type === "year")?.value
+    const m = parts.find((p) => p.type === "month")?.value
+    const d = parts.find((p) => p.type === "day")?.value
+    if (y && m && d) return `${y}-${m}-${d}`
+  } catch {
+    /* fallback to local clock */
+  }
+  return iso(date)
+}
 export const local = (day: string) => new Date(day + "T12:00:00")
 export function add(day: string, n: number) {
   const d = local(day)

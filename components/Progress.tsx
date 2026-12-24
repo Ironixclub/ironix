@@ -1,7 +1,7 @@
 import { weekStats } from "@/lib/week"
 import { useEffect, useState } from "react"
 import { CalendarDays, Check, ChevronLeft, ChevronRight, LockKeyhole, Plus, Trophy } from "lucide-react"
-import { exercise } from "@/lib/catalog"
+import { exercise, muscles } from "@/lib/catalog"
 import {
   add,
   clock,
@@ -39,8 +39,10 @@ import {
   weightLabel,
   working,
 } from "@/lib/training"
-import { isPaused } from "@/lib/program"
+import { STREAK_RULES, isPaused, repeatPlan } from "@/lib/program"
+import { calibrationComparison, measurementDynamics, muscleGroupStats } from "@/lib/stats"
 import { Illustration, Modal, VolumeInfo } from "./Shared"
+import { MonthlyCycleSection } from "./CoachPanel"
 import type { HomeProps } from "./Home"
 
 const fmt = (n: number) => n.toLocaleString("ru-RU", { maximumFractionDigits: 2 })
@@ -238,6 +240,8 @@ export function Report({
   correct,
   openPlan,
   back,
+  syncState = "local",
+  retrySync,
 }: {
   data: Data
   w: Workout
@@ -247,6 +251,8 @@ export function Report({
   correct: (w: Workout) => void
   openPlan: () => void
   back: () => void
+  syncState?: "local" | "syncing" | "synced" | "pending" | "error"
+  retrySync?: () => void
 }) {
   const [editing, edit] = useState(false)
   const t = total(w),
@@ -272,10 +278,24 @@ export function Report({
   return (
     <div className="stack narrow report">
       <section className="panel content stack">
-        <span className="kicker">
-          <Check size={14} />
-          Сохранено · {dateLabel(w.date)}
-        </span>
+        <div className="between wrap">
+          <span className="kicker">
+            <Check size={14} />
+            {syncState === "error"
+              ? "Ошибка синхронизации · "
+              : syncState === "pending" || syncState === "syncing"
+                ? "На устройстве · ожидает облака · "
+                : syncState === "synced"
+                  ? "Сохранено в аккаунте · "
+                  : "Сохранено · "}
+            {dateLabel(w.date)}
+          </span>
+          {syncState === "error" && retrySync && (
+            <button type="button" className="link" onClick={retrySync}>
+              Повторить
+            </button>
+          )}
+        </div>
         <h1>{w.title}</h1>
         <Numbers
           values={[
@@ -582,7 +602,23 @@ export function Progress({
   start,
   report,
   measure,
-}: Pick<HomeProps, "data" | "today" | "configured" | "go" | "start" | "report"> & {
+  openCoachModal,
+  coachBusy,
+  coachFeedback,
+  hasCloudAuth,
+}: Pick<
+  HomeProps,
+  | "data"
+  | "today"
+  | "configured"
+  | "go"
+  | "start"
+  | "report"
+  | "openCoachModal"
+  | "coachBusy"
+  | "coachFeedback"
+  | "hasCloudAuth"
+> & {
   initial?: ProgressFilters
   remember: (filters: ProgressFilters) => void
   metric?: "time" | "volume" | "week"
@@ -784,6 +820,9 @@ export function Progress({
   const drillWorkouts = drillKey
     ? history.filter((w) => w.items.some((m) => movementKey(m) === drillKey && m.sets.some(working)))
     : []
+  const muscleStats = muscleGroupStats(recent)
+  const calCompare = calibrationComparison(history)
+  const fieldDynamics = measurementDynamics(measurements, field)
 
   return (
     <div className="stack">
@@ -813,6 +852,20 @@ export function Progress({
       </div>
 
       {overview}
+      {configured && openCoachModal && (
+        <MonthlyCycleSection
+          data={data}
+          today={today}
+          hasCloudAuth={!!hasCloudAuth}
+          busy={!!coachBusy}
+          lastFeedback={coachFeedback ?? ""}
+          onOpenGenerate={openCoachModal}
+          onStartRepeatCalibration={(plan) => start(plan)}
+          repeatPlanOption={
+            data.settings?.profile ? repeatPlan(data.settings.profile, today, data) : undefined
+          }
+        />
+      )}
       <div className="twocol insights">
         <section className="panel content stack trend" aria-label="Динамика нагрузки">
           <select aria-label="Показатель" value={mode} onChange={(e) => choose(e.target.value)}>
@@ -979,6 +1032,13 @@ export function Progress({
               </option>
             ))}
           </select>
+          {fieldDynamics && fieldDynamics.count > 1 && (
+            <small>
+              Динамика: {fmt(fieldDynamics.startValue)} → {fmt(fieldDynamics.endValue)}{" "}
+              {unit(field)} ({fieldDynamics.delta > 0 ? "+" : ""}
+              {fmt(fieldDynamics.delta)} {unit(field)})
+            </small>
+          )}
           <Chart
             key={field}
             points={measurements
@@ -1016,6 +1076,77 @@ export function Progress({
           <small className="row" style={{ gap: 6 }}>
             <LockKeyhole size={14} />
             Видны только вам
+          </small>
+        </section>
+
+        <section className="panel content stack">
+          <h2>По группам мышц</h2>
+          <small>Реальные рабочие подходы и объём за выбранный период</small>
+          {muscleStats.length ? (
+            muscleStats.map((row) => (
+              <div key={row.muscle} className="between">
+                <span>
+                  <b>{muscles[row.muscle]}</b>
+                  <small style={{ display: "block" }}>
+                    {row.sessions} зан. · {row.sets} подх. · {fmt(row.reps)} повт.
+                  </small>
+                </span>
+                <strong className="tabular">{fmt(row.volume)} кг</strong>
+              </div>
+            ))
+          ) : (
+            <small>Нет рабочих подходов за выбранный период.</small>
+          )}
+        </section>
+
+        {(calCompare.part1 || calCompare.part2) && (
+          <section className="panel content stack">
+            <h2>Сравнение калибровок</h2>
+            <div className="numbers">
+              <div>
+                <strong>{calCompare.part1 ? fmt(calCompare.part1.volume) + " кг" : "—"}</strong>
+                <small>
+                  Часть 1{calCompare.part1 ? " · " + dateLabel(calCompare.part1.date) : ""}
+                </small>
+              </div>
+              <div>
+                <strong>{calCompare.part2 ? fmt(calCompare.part2.volume) + " кг" : "—"}</strong>
+                <small>
+                  Часть 2{calCompare.part2 ? " · " + dateLabel(calCompare.part2.date) : ""}
+                </small>
+              </div>
+            </div>
+            {calCompare.common.length > 0 ? (
+              calCompare.common.map((row) => (
+                <div key={row.exerciseId} className="between">
+                  <span>
+                    <b>{exercise(row.exerciseId).name}</b>
+                    <small style={{ display: "block" }}>
+                      {fmt(row.part1Kg)} кг × {row.part1Reps} → {fmt(row.part2Kg)} кг ×{" "}
+                      {row.part2Reps}
+                    </small>
+                  </span>
+                  <strong className="tabular">
+                    {row.deltaKg > 0 ? "+" : ""}
+                    {fmt(row.deltaKg)} кг
+                  </strong>
+                </div>
+              ))
+            ) : (
+              <small>
+                {calCompare.part1 && !calCompare.part2
+                  ? "Выполните часть 2 калибровки для сравнения рабочих весов."
+                  : "Нет общих упражнений между двумя калибровками."}
+              </small>
+            )}
+          </section>
+        )}
+
+        <section className="panel content stack">
+          <small>
+            {STREAK_RULES}
+            {data.settings?.profile.timezone ? ` (${data.settings.profile.timezone})` : ""}
+            {data.settings?.planVersion ? ` · Активный план: v${data.settings.planVersion}` : ""}
           </small>
         </section>
       </div>

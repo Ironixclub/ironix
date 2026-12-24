@@ -238,6 +238,7 @@ type Props = HomeProps & {
   openMetric: (metric: "time" | "volume" | "week", date: string) => void
   selectedDay: string
   selectDay: (d: string) => void
+  onTilesChange?: () => void
 }
 
 export function Summary({
@@ -257,6 +258,7 @@ export function Summary({
   openMetric,
   selectedDay: date,
   selectDay: select,
+  onTilesChange,
 }: Props & { children?: React.ReactNode }) {
   const [calendar, showCalendar] = useState(false),
     [details, showDetails] = useState<Plan>()
@@ -657,6 +659,7 @@ export function Summary({
             try {
               saveLocal(owner, "tiles", next)
               save(next)
+              onTilesChange?.()
               setActiveSlide(0)
               trackRef.current?.scrollTo({ left: 0 })
               warn("")

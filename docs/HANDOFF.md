@@ -2,6 +2,50 @@
 
 [Продуктовые решения](PRODUCT-DECISIONS.md) · [Модели и приватность](MODELS.md) · [Иллюстрации](ART.md)
 
+## Персональный AI-тренер на DeepSeek и месячные циклы (24 декабря 2026)
+
+- **Миграция `007_ai_coach_cycles.sql` применена в живой базе `fecygcxywdflnvwmlcbs`:**
+  - `user_profiles`: добавлены `ai_consent_granted`, `ai_consent_at`, `barbell_kg` (по умолчанию `20`), `plate_inventory` (`[25, 20, 15, 10, 5, 2.5, 1.25]`).
+  - Новые таблицы с owner-only RLS (`anon` запрещён, `authenticated` только свои строки): `public.training_cycles` (исходный сохранённый план цикла, реалистичные цели, источник `deepseek`/`algorithm`, токены и стоимость), `public.cycle_reports` (фактические метрики + анализ цикла), `public.ai_usage_ledger` (аудит, учёт расходов, лимиты и идемпотентный кэш ответов за `$0`).
+  - `GET /api/account/export` и `DELETE /api/account` обновлены с учётом всех трёх таблиц.
+- **Новые доменные и серверные модули:**
+  - `lib/plates.ts`: чистая математика расчёта блинов на штангу на каждую сторону (точное разложение минимальным числом дисков через DP, учёт веса грифа 20/15/10 кг, предупреждение при весе меньше грифа и варианты округления для невозможных комбинаций). Встроен в `components/SetPanel.tsx` для всех штанговых упражнений (`equipment.includes(1)`).
+  - `lib/program.ts`: индивидуальный сплит по дням недели (`customSplit` в шаге 6 `Setup.tsx`), двухэтапная калибровка **Часть 1 (Верх тела)** и **Часть 2 (Низ и корпус)** с 2–3 вариантами упражнений на слот (`calibrationSlots`), реалистичной длительностью с учётом разминки и отдыха (`estimateWorkoutMinutes`), щадящими рекомендациями для новичков и пользователей `<18`, и блокировкой генерации цикла до завершения нужных частей калибровки (`calibrationStatus`).
+  - `lib/cycle.ts`: реалистичные цели месяца как ориентир (`buildRealisticMonthlyGoals`), фактический отчёт в коде без смешивания несопоставимых станций/упражнений (`computeCycleFactualMetrics`), строго обезличенный payload (`buildAnonymizedCoachPayload` без PII), валидатор/ограничитель ответов AI (`validateAndSanitizeAiPlan`, `validateAndSanitizeAiAnalysis`) и безопасный алгоритмический фолбэк (`buildAlgorithmicCyclePlan`, `buildAlgorithmicCycleAnalysis`).
+  - `lib/deepseek.ts` + `app/api/coach/route.ts`: серверный клиент DeepSeek (`deepseek-flash` по умолчанию, смена через `DEEPSEEK_MODEL`, расчёт стоимости по тарифам 2026 peak/off-peak, таймаут, лимиты бюджета/частоты, идемпотентность, fallback без выдачи невалидного плана).
+  - Исправлен поиск и фильтры каталога в `components/Shared.tsx` (нормализация дефисов/ё/пробелов, поиск по вторичным мышцам и инвентарю, подсказка при скрытии фильтром «Под мой профиль») и убран лимит 24 упражнений в поиске предпочтительных движений в `Setup.tsx`.
+- **Для живого теста DeepSeek и деплоя требуется от владельца:**
+  - Добавить серверный `DEEPSEEK_API_KEY` локально в `/Users/user/Desktop/ironix/.env.local` (файл в `.gitignore`) для живого замера реальных токенов и стоимости цикла, а при подготовке production — в Vercel Environment Variables (без `NEXT_PUBLIC_`).
+
+---
+
+## Полноценный бэкенд на Supabase (24 декабря 2026)
+
+- **Проект Supabase:** `Ironixclub's Project` (ref `fecygcxywdflnvwmlcbs`, регион `eu-west-2`, статус `ACTIVE_HEALTHY`, Postgres `17.12`). Публичный URL — `https://fecygcxywdflnvwmlcbs.supabase.co`. Секретные ключи не используются в клиентском коде и не попадают в Git; локальный `.env.local` игнорируется `.gitignore`.
+- **Миграции применены в живой базе (`001`–`006`):** `001_ironix`, `002_club_connections`, `003_meals`, `004_club_privacy`, `005_core_backend` (`part1` + `part2`), `006_social_privacy_and_account`. Создана 21 таблица в `public` (везде включён RLS, `anon` лишён всех прав, минимальные `GRANT` для `authenticated`) + view `public.user_exercise_stats` (`security_invoker = true`) + функция `public.delete_my_data()` (`security invoker`, `set search_path = ''`).
+- **Схема и сохранение данных:**
+  - Профиль, предпочтения (разнообразие, выбранные упражнения, часовой пояс, единицы, виджеты, черновик онбординга, `tour_seen`): `user_profiles`, `user_stations`, `workout_templates`.
+  - История замеров: `body_measurements` + append-only `measurement_revisions` (автозапись триггером `log_measurement_revision`).
+  - Обе части калибровки (с возможностью прервать и продолжить с другого устройства, строгим исключением `avoid`-групп на клиенте и сервере): `calibrations`, `calibration_entries`.
+  - Версионированные планы на месяц: `training_plans` → `plan_weeks` → `plan_days` → `plan_exercises`.
+  - Фактические тренировки отдельно от исходного назначения (`prescribed_*` ≠ `actual_*`, `was_manually_adjusted`): `workouts`, `workout_exercises`, `workout_sets`, `progression_approvals`, `meals`.
+  - Обратная совместимость: `athlete_records` сохранена и дополнена policy `personal_delete`.
+- **API-маршруты (`Cache-Control: private, no-store`, JWT + RLS без `service_role` для обычных операций):**
+  - `POST /api/sync` (v2 структурированная синхронизация + совместимый legacy-путь).
+  - `GET/POST /api/club` (гранулярные флаги видимости `showName`, `showStreak`, `showFlame`, `showAttendance`; все выключены по умолчанию; триггер `club_profiles_enforce_privacy` обнуляет невыбранные поля; `decline`/`remove`/`block`/`unblock`; метрики пересчитываются на сервере).
+  - `GET /api/account/export` (выгрузка JSON только данных владельца).
+  - `DELETE /api/account` (удаление данных через `delete_my_data()`; удаление строки в `auth.users` выполняется только если на сервере задан `SUPABASE_SECRET_KEY`).
+- **Клиент и устойчивость:** `lib/storage.ts` отслеживает `dirtyRevision`, `draftDirty`, `draftCleared`, `setupDraftDirty`, `prefsDirty`, `planDirty`; выполняет повтор с backoff (502/503/504/429/сеть) и обновление сессии при `401`; `App.tsx` мгновенно сбрасывает изменения после завершения подхода, паузы, завершения занятия и сохранения анкеты/замеров, а также подтягивает отложенные правки сразу после завершения текущего запроса. Все экраны (`Active`, `Workouts`, `Progress`, `Report`, `Setup`, `Club`, `Account`) показывают честный статус сохранения и поддерживают восстановление на втором устройстве.
+- **Проверено:**
+  - `npm run check`, `npm run lint`, `npm test` (77/77, включая PGlite RLS `001`–`006`, `tests/stats.test.ts`, `tests/storage.test.ts`) и `npm run build`.
+  - Живой E2E-сценарий `tests/supabase-live-e2e.mjs` на `http://127.0.0.1:3032` с живым Supabase `fecygcxywdflnvwmlcbs` и тремя синтетическими аккаунтами (`A`, `B`, `C`): регистрация/вход, онбординг с перезагрузкой, калибровка часть 1 (пауза, очистка `localStorage`, восстановление из БД, завершение, без исключённых мышц), калибровка часть 2, версионированные планы (`v1`→`v2`→`v3`), тренировка с ручной правкой веса и повторов (`40` → `47.5` кг, `10` → `11` повт., сохранение `prescribed_*` отдельно от `actual_*`), замеры с `measurement_revisions`, восстановление во втором чистом браузерном контексте, живые проверки PostgREST RLS (для `anon` и аккаунта `B` по всем 21 таблицам — 0 утечек и отказ на поддельные записи), дружба по коду приглашения и выборочная видимость с обнулением невыбранных полей, экспорт JSON (`GET /api/account/export`), удаление аккаунта `C` (`DELETE /api/account`).
+- **Осталось настроить вручную (production-деплой не выполнялся):**
+  1. **Vercel** (в текущей команде `cernaloid-4490s-projects` проект `ironix` отсутствует; на `www.ironix.club/api/sync` сейчас `503`): добавить `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, при необходимости `NEXT_PUBLIC_CLUB_ENABLED` (`1`/`0`) и серверный `SUPABASE_SECRET_KEY` (без `NEXT_PUBLIC_`) для удаления `auth.users`, затем выполнить новую сборку после вашего подтверждения.
+  2. **Supabase Auth Dashboard:** настроить собственный SMTP (встроенный ограничивает 2 письма/час и отклоняет `.test`-адреса) и проверить Redirect URLs (`/account` для production, preview и localhost).
+  3. **Советники Supabase (advisors):** критических ошибок 0; 1 security WARN на намеренно вызываемую `authenticated` функцию `public.redeem_club_invite(p_code text)` из `004`; 1 performance WARN на 2 SELECT-политики `public.club_profiles` из `004` (в обновлённом `006_social_privacy_and_account.sql` уже объединены для чистых баз).
+
+---
+
 Локальная разработка основана на main ee5eedb. Описание старых веток ниже приведено для истории. Автоматической публикации нет.
 
 - Главная, тренировки, упражнения, питание и прогресс доступны из Navigation. Профиль и доступный клуб открываются через аватар. Состояние фильтров принадлежит сеансу владельца. Шаблоны, порядок виджетов и единицы объёма остаются на устройстве. Другой порт означает отдельное хранилище браузера.

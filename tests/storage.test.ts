@@ -19,6 +19,8 @@ import {
   readUnits,
   saveSetupDraft,
   clearSetupDraft,
+  update,
+  hasPendingChanges,
 } from "../lib/storage"
 import { approvalRecordKey } from "../lib/training"
 
@@ -319,4 +321,33 @@ test("legacy meals, owner isolation, optional references and template preference
     if (original) Object.defineProperty(globalThis, "localStorage", original)
     else Reflect.deleteProperty(globalThis, "localStorage")
   }
+})
+
+test("update tracks draftDirty, draftCleared, planDirty, and dirtyRevision for cloud users", () => {
+  const today = "2026-12-24"
+  const profile = { ...starter(today), name: "Атлет", age: 28, height: 175, weight: 72 }
+  const baseData = { ...empty(), settings: { profile, archive: [], pauses: [] } }
+  const s0 = { data: empty(), pending: [] as string[] }
+
+  const s1 = update(s0, { ...s0, data: baseData }, "user-1")
+  assert.equal(s1.dirtyRevision, 1)
+  assert.equal(s1.planDirty, true)
+  assert.ok(s1.pending.includes("settings"))
+  assert.equal(hasPendingChanges(s1), true)
+
+  const draft = createWorkout(baseData, today)
+  const s2 = update(s1, { ...s1, draft }, "user-1")
+  assert.equal(s2.dirtyRevision, 2)
+  assert.equal(s2.draftDirty, true)
+  assert.equal(s2.draftCleared, false)
+
+  const s3 = update(s2, { ...s2, draft: undefined }, "user-1")
+  assert.equal(s3.dirtyRevision, 3)
+  assert.equal(s3.draftDirty, false)
+  assert.equal(s3.draftCleared, true)
+
+  // Guest mode never queues cloud sync flags
+  const g1 = update(s0, { ...s0, data: baseData, draft }, "guest")
+  assert.equal(g1.dirtyRevision, undefined)
+  assert.equal(hasPendingChanges(g1), false)
 })

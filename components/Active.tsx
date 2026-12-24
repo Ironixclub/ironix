@@ -72,6 +72,8 @@ export function Active({
   saveStations,
   finish,
   back,
+  syncState = "local",
+  retrySync,
 }: {
   w: Workout
   data: Data
@@ -79,6 +81,8 @@ export function Active({
   saveStations: (stations: Station[], defaultStations?: Record<string, string>) => void
   finish: () => void
   back: () => void
+  syncState?: "local" | "syncing" | "synced" | "pending" | "error"
+  retrySync?: () => void
 }) {
   const idx = Math.min(w.current ?? 0, Math.max(0, w.items.length - 1))
   const [guardRest, guard] = useState(false)
@@ -292,8 +296,14 @@ export function Active({
   function skipPendingSet() {
     if (pending < 0) return
     if (m.sets.every((s) => !s.done) || m.sets.filter((s) => !s.done).length === 1) {
-      if (next >= 0) navigate(next)
-      else open("end")
+      const skippedExercises = m.sets.every((s) => !s.done)
+        ? [...new Set([...(w.skippedExercises ?? []), m.id])]
+        : w.skippedExercises
+      if (next >= 0) navigate(next, skippedExercises ? { skippedExercises } : {})
+      else {
+        if (skippedExercises) update({ skippedExercises })
+        open("end")
+      }
       return
     }
     const sets = m.sets.filter((_, i) => i !== pending)
@@ -386,6 +396,29 @@ export function Active({
           </button>
         )}
       </div>
+
+      {syncState !== "local" && (
+        <div
+          className={syncState === "error" ? "syncBanner error" : "between"}
+          role="status"
+          style={{ padding: "4px 10px", fontSize: 12, opacity: syncState === "synced" ? 0.72 : 1 }}
+        >
+          <span>
+            {syncState === "synced"
+              ? "Сохранено в облаке"
+              : syncState === "syncing"
+                ? "Сохраняем в облако…"
+                : syncState === "pending"
+                  ? "На устройстве · ожидает отправки"
+                  : "Ошибка сохранения в облако"}
+          </span>
+          {syncState === "error" && retrySync && (
+            <button type="button" className="link" style={{ minHeight: 28 }} onClick={retrySync}>
+              Повторить
+            </button>
+          )}
+        </div>
+      )}
 
       {isPausedSession && popup !== "controls" && (
         <div className="noticeBox between" role="status">
@@ -540,7 +573,13 @@ export function Active({
                   )}
                 </div>
               ) : pendingSet ? (
-                <SetCard m={m} index={pending} onEditActual={editPendingActual} />
+                <SetCard
+                  m={m}
+                  index={pending}
+                  onEditActual={editPendingActual}
+                  barbellKg={data.settings?.profile.barbellKg}
+                  plateInventory={data.settings?.profile.plateInventory}
+                />
               ) : (
                 <div className="setCard exerciseTotal">
                   <span className="cue">Рабочие подходы выполнены</span>
@@ -1241,9 +1280,11 @@ export function Active({
                 return
               }
               if (popup === "remove") {
+                const skippedExercises = [...new Set([...(w.skippedExercises ?? []), m.id])]
                 navigate(Math.max(idx - 1, 0), {
                   items: w.items.filter((_, i) => i !== idx),
                   restEnd: 0,
+                  skippedExercises,
                 })
               }
               if (popup.startsWith("drop"))

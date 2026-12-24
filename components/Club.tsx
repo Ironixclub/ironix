@@ -1,22 +1,8 @@
 import { useCallback, useEffect, useState } from "react"
-import { Ban, Check, Copy, Flame, LockKeyhole, Plus, Trash2, Users } from "lucide-react"
+import { Ban, Check, Copy, Flame, LockKeyhole, Plus, ShieldCheck, Trash2, Users } from "lucide-react"
 import { cloud } from "@/lib/storage"
-import { add, hasConfiguredPlan, iso, type Data } from "@/lib/model"
-import { isPaused, scheduled, streak } from "@/lib/program"
-import type { ClubState } from "@/lib/club"
-
-function buildCompliantDays(data: Data, today: string): string[] {
-  const s = data.settings
-  if (!s || !hasConfiguredPlan(data)) return []
-  const plannedDone = new Set(data.history.map((w) => w.planned).filter(Boolean) as string[])
-  const from = add(today, -60) > s.profile.start ? add(today, -60) : s.profile.start
-  const scheduledSet = new Set(scheduled(s.profile, from, today))
-  const days: string[] = []
-  for (let d = from; d <= today; d = add(d, 1)) {
-    if (plannedDone.has(d) || isPaused(s, d) || !scheduledSet.has(d)) days.push(d)
-  }
-  return days
-}
+import { localTimezone, type Data } from "@/lib/model"
+import type { ClubState, ClubVisibility } from "@/lib/club"
 
 export function Club({ data }: { data?: Data }) {
   const [inviting, invite] = useState(false)
@@ -41,7 +27,7 @@ export function Club({ data }: { data?: Data }) {
     try {
       const res = await fetch("/api/club", { headers: { Authorization: header } })
       if (!res.ok) {
-        setMessage("Не удалось загрузить Клуб. Убедитесь, что применены миграции 002 и 004.")
+        setMessage("Не удалось загрузить Клуб. Проверьте подключение и повторите.")
         return
       }
       setState(await res.json())
@@ -61,7 +47,7 @@ export function Club({ data }: { data?: Data }) {
         const res = await fetch("/api/club", { headers: { Authorization: header } })
         if (!active) return
         if (!res.ok) {
-          setMessage("Не удалось загрузить Клуб. Убедитесь, что применены миграции 002 и 004.")
+          setMessage("Не удалось загрузить Клуб. Проверьте подключение и повторите.")
           return
         }
         setState(await res.json())
@@ -99,6 +85,27 @@ export function Club({ data }: { data?: Data }) {
     }
   }
 
+  function toggleVisibility(key: keyof ClubVisibility) {
+    if (!state) return
+    const next: ClubVisibility = {
+      showName: state.showName,
+      showStreak: state.showStreak,
+      showFlame: state.showFlame,
+      showAttendance: state.showAttendance,
+      [key]: !state[key],
+    }
+    const tz = data?.settings?.profile.timezone ?? localTimezone()
+    const anyOn = next.showName || next.showStreak || next.showFlame || next.showAttendance
+    void act(
+      {
+        action: "set_visibility",
+        ...next,
+        timezone: tz,
+      },
+      anyOn ? "Настройки видимости обновлены." : "Профиль полностью скрыт от друзей.",
+    )
+  }
+
   if (!cloud) {
     return (
       <section className="panel content stack narrow">
@@ -108,28 +115,43 @@ export function Club({ data }: { data?: Data }) {
     )
   }
 
-  const today = iso()
-  const displayName = data?.settings?.profile.name ?? ""
-  const myStreak = data ? streak(data, today) : 0
-  const compliantDays = data ? buildCompliantDays(data, today) : []
-
-  if (state && !state.members.length && !state.invites.length && !inviting)
+  if (state && !state.members.length && !state.invites.length && !state.blocked.length && !inviting) {
     return (
       <section className="friendsEmpty">
         <Users size={58} />
         <h2>Тренируйтесь вместе</h2>
-        <p>Создайте закрытое приглашение или введите код друга.</p>
+        <p>
+          По умолчанию ваш профиль полностью приватен. Создайте закрытое приглашение или введите код
+          друга.
+        </p>
         <button className="primary" onClick={() => invite(true)}>
           Пригласить друга
         </button>
       </section>
     )
+  }
+
+  const visibilityItems: { key: keyof ClubVisibility; title: string; note: string }[] = [
+    { key: "showName", title: "Показывать имя", note: "Отображать имя из профиля вместо «скрыто»." },
+    { key: "showStreak", title: "Показывать серию", note: "Число выполненных плановых занятий подряд." },
+    {
+      key: "showFlame",
+      title: "Совместный «огонёк»",
+      note: "Считать общие дни соблюдения расписания (нужно согласие обоих).",
+    },
+    {
+      key: "showAttendance",
+      title: "Дней тренировок за 30 дней",
+      note: "Только количество дней без названий упражнений и весов.",
+    },
+  ]
+
   return (
     <div className="stack narrow">
       <div>
         <small className="row" style={{ gap: 6, marginTop: 4 }}>
           <LockKeyhole size={14} />
-          Дневник, веса, упражнения и замеры никогда не видны другим участникам.
+          Вес, рост, возраст, ограничения, упражнения и результаты никогда не передаются друзьям.
         </small>
       </div>
 
@@ -142,37 +164,33 @@ export function Club({ data }: { data?: Data }) {
       {state && (
         <>
           <section className="panel content stack">
-            <div className="between">
+            <div className="row" style={{ gap: 8 }}>
+              <ShieldCheck size={18} />
               <div>
-                <h2>Видимость в Клубе</h2>
-                <small>
-                  Добровольно показывать друзьям только ваше имя и серию по личному расписанию.
-                </small>
+                <h2>Видимость для друзей</h2>
+                <small>По умолчанию всё выключено — включайте только то, чем хотите делиться.</small>
               </div>
-              <button
-                type="button"
-                role="switch"
-                aria-label="Показывать друзьям имя и серию"
-                aria-checked={state.visible}
-                disabled={busy}
-                className="formatSwitch"
-                style={{ width: "auto", gap: 10 }}
-                onClick={() =>
-                  act(
-                    {
-                      action: "set_visibility",
-                      visible: !state.visible,
-                      displayName,
-                      streak: myStreak,
-                      compliantDays,
-                    },
-                    !state.visible ? "Имя и серия видны друзьям." : "Профиль скрыт от друзей.",
-                  )
-                }
-              >
-                <span />
-              </button>
             </div>
+            {visibilityItems.map((item) => (
+              <div className="between" key={item.key} style={{ gap: 12 }}>
+                <div className="grow">
+                  <b>{item.title}</b>
+                  <small style={{ display: "block" }}>{item.note}</small>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-label={item.title}
+                  aria-checked={state[item.key]}
+                  disabled={busy}
+                  className="formatSwitch"
+                  style={{ width: "auto", gap: 10, flexShrink: 0 }}
+                  onClick={() => toggleVisibility(item.key)}
+                >
+                  <span />
+                </button>
+              </div>
+            ))}
           </section>
 
           <section className="panel content stack">
@@ -210,7 +228,7 @@ export function Club({ data }: { data?: Data }) {
               onSubmit={(e) => {
                 e.preventDefault()
                 if (!code.trim()) return
-                void act({ action: "redeem_invite", code: code.trim() }, "Запрос отправлен.")
+                void act({ action: "redeem_invite", code: code.trim() }, "Запрос в друзья отправлен.")
                 setCode("")
               }}
             >
@@ -236,22 +254,25 @@ export function Club({ data }: { data?: Data }) {
               <small>Пока нет друзей. Создайте закрытый код приглашения или введите полученный.</small>
             ) : (
               state.members.map((m) => (
-                <div key={m.id} className="noticeBox">
+                <div key={m.id} className="noticeBox stack" style={{ gap: 8 }}>
                   <div className="between wrap">
                     <div>
                       <b>{m.displayName}</b>
-                      <small>
+                      <small style={{ display: "block" }}>
                         {m.direction === "accepted"
-                          ? m.visible
-                            ? `Серия: ${m.streak}`
-                            : "Участник скрыл серию"
+                          ? [
+                              m.showStreak ? `Серия: ${m.streak}` : "",
+                              m.showAttendance ? `За 30 д.: ${m.workouts30d} дн.` : "",
+                            ]
+                              .filter(Boolean)
+                              .join(" · ") || "Данные скрыты участником"
                           : m.direction === "incoming"
-                            ? "Входящее приглашение"
+                            ? "Входящий запрос в друзья"
                             : "Ожидает подтверждения"}
                       </small>
                     </div>
-                    {m.direction === "accepted" && m.visible && (
-                      <span className="badge solid">
+                    {m.direction === "accepted" && m.showFlame && state.showFlame && (
+                      <span className="badge solid" aria-label={"Совместный огонёк " + m.sharedFlame}>
                         <Flame size={13} />
                         {m.sharedFlame}
                       </span>
@@ -259,24 +280,42 @@ export function Club({ data }: { data?: Data }) {
                   </div>
                   <div className="row wrap">
                     {m.direction === "incoming" && (
+                      <>
+                        <button
+                          className="primary"
+                          disabled={busy}
+                          onClick={() =>
+                            act({ action: "accept", partnerId: m.id }, "Запрос принят.")
+                          }
+                        >
+                          Принять
+                        </button>
+                        <button
+                          className="outline"
+                          disabled={busy}
+                          onClick={() =>
+                            act({ action: "decline", partnerId: m.id }, "Запрос отклонён.")
+                          }
+                        >
+                          Отклонить
+                        </button>
+                      </>
+                    )}
+                    {m.direction !== "incoming" && (
                       <button
-                        className="primary"
+                        className="outline"
                         disabled={busy}
                         onClick={() =>
-                          act({ action: "accept", partnerId: m.id }, "Приглашение принято.")
+                          act(
+                            { action: "remove", partnerId: m.id },
+                            m.direction === "outgoing" ? "Запрос отменён." : "Друг удалён.",
+                          )
                         }
                       >
-                        Принять
+                        <Trash2 size={14} />
+                        {m.direction === "outgoing" ? "Отменить запрос" : "Удалить"}
                       </button>
                     )}
-                    <button
-                      className="outline"
-                      disabled={busy}
-                      onClick={() => act({ action: "remove", partnerId: m.id }, "Связь удалена.")}
-                    >
-                      <Trash2 size={14} />
-                      Удалить
-                    </button>
                     <button
                       className="link danger"
                       disabled={busy}
@@ -292,6 +331,26 @@ export function Club({ data }: { data?: Data }) {
               ))
             )}
           </section>
+
+          {state.blocked.length > 0 && (
+            <section className="panel content stack">
+              <h2>Заблокированные</h2>
+              {state.blocked.map((blockedId) => (
+                <div key={blockedId} className="between wrap">
+                  <small>{blockedId.slice(0, 8)}…</small>
+                  <button
+                    className="outline"
+                    disabled={busy}
+                    onClick={() =>
+                      act({ action: "unblock", partnerId: blockedId }, "Блокировка снята.")
+                    }
+                  >
+                    Разблокировать
+                  </button>
+                </div>
+              ))}
+            </section>
+          )}
         </>
       )}
     </div>

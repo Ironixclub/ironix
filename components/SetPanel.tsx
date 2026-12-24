@@ -9,6 +9,13 @@ import {
   stepValue,
   weightLabel,
 } from "@/lib/training"
+import {
+  calculateBarbellPlates,
+  DEFAULT_BARBELL_KG,
+  fmtKg,
+  formatPlatesPerSide,
+  isBarbellExercise,
+} from "@/lib/plates"
 import { Modal } from "./Shared"
 
 const kgText = (value: string | number) => String(value).replace(".", ",")
@@ -19,19 +26,35 @@ export function SetCard({
   m,
   index,
   onEditActual,
+  barbellKg = DEFAULT_BARBELL_KG,
+  plateInventory,
 }: {
   m: Movement
   index: number
   onEditActual: (patch: Partial<RepSet>) => void
+  barbellKg?: number
+  plateInventory?: number[]
 }) {
   const s = m.sets[index],
     goal = goalFor(m, s),
     mode = effectiveLoadMode(m)
+  const [barWeight, setBarWeight] = useState(barbellKg)
   const work = m.sets.filter((row) => !row.warmup)
   const previous = m.sets.slice(0, index).findLast((row) => row.done && !row.warmup)
   const issue = entryIssue(m, s)
   const own = mode === "bodyweight_extra"
   const step = m.kgStep ?? 2.5
+  const showPlates = isBarbellExercise(m.id) && mode !== "per_dumbbell" && mode !== "bodyweight_extra"
+  const targetWeightNum =
+    s.kg && Number.isFinite(numberOf(s.kg)) && numberOf(s.kg) > 0
+      ? numberOf(s.kg)
+      : goal?.kg && goal.kg > 0
+        ? goal.kg
+        : 0
+  const plateCalc =
+    showPlates && targetWeightNum > 0
+      ? calculateBarbellPlates(targetWeightNum, barWeight, plateInventory)
+      : undefined
 
   function nudgeKg(dir: number) {
     const base = s.kg && Number.isFinite(numberOf(s.kg)) ? s.kg : own ? "0" : String(goal?.kg ?? 10)
@@ -152,6 +175,66 @@ export function SetCard({
           </details>
         )}
       </div>
+
+      {plateCalc && (
+        <div className="noticeBox stack" style={{ gap: 6, marginTop: 6 }} aria-label="Расчёт блинов на штангу">
+          <div className="between wrap" style={{ gap: 6 }}>
+            <small>
+              <b>Блины на каждую сторону</b> (гриф {fmtKg(barWeight)} кг)
+            </small>
+            <div className="row" style={{ gap: 4 }}>
+              {[20, 15, 10].map((bw) => (
+                <button
+                  key={bw}
+                  type="button"
+                  className={"chip " + (barWeight === bw ? "on" : "")}
+                  style={{ minHeight: 28, padding: "2px 8px", fontSize: 12 }}
+                  onClick={() => setBarWeight(bw)}
+                >
+                  {bw} кг
+                </button>
+              ))}
+            </div>
+          </div>
+          {plateCalc.status === "exact" && (
+            <small>
+              По {fmtKg(plateCalc.perSideKg)} кг на сторону: <b>{formatPlatesPerSide(plateCalc.perSide)}</b>
+            </small>
+          )}
+          {plateCalc.status === "bar_only" && (
+            <small>
+              Только пустой гриф <b>{fmtKg(barWeight)} кг</b> (без блинов).
+            </small>
+          )}
+          {(plateCalc.status === "rounded" || plateCalc.status === "below_bar") && (
+            <>
+              <small>{plateCalc.warning}</small>
+              <div className="row wrap" style={{ gap: 6 }}>
+                {plateCalc.lowerOption && (
+                  <button
+                    type="button"
+                    className="chip"
+                    style={{ minHeight: 30, fontSize: 12 }}
+                    onClick={() => onEditActual({ kg: kgText(plateCalc.lowerOption!.totalKg) })}
+                  >
+                    {fmtKg(plateCalc.lowerOption.totalKg)} кг ({formatPlatesPerSide(plateCalc.lowerOption.perSide)})
+                  </button>
+                )}
+                {plateCalc.upperOption && (
+                  <button
+                    type="button"
+                    className="chip"
+                    style={{ minHeight: 30, fontSize: 12 }}
+                    onClick={() => onEditActual({ kg: kgText(plateCalc.upperOption!.totalKg) })}
+                  >
+                    {fmtKg(plateCalc.upperOption.totalKg)} кг ({formatPlatesPerSide(plateCalc.upperOption.perSide)})
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      )}
 
       {issue && s.kg && (
         <small role="status" className="fieldError">
