@@ -2499,3 +2499,28 @@ main.shell.activeMain {
     width: 100%;
   }
 }
+
+.modelReview {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.modelReview select {
+  width: 100%;
+  min-width: 0;
+}
+.modelReview canvas {
+  width: 100%;
+  height: clamp(220px, 33svh, 340px);
+  border-radius: var(--radius);
+  background: radial-gradient(ellipse at top, #666971, var(--ix-raised));
+}
+.modelReview small {
+  display: block;
+  margin-top: 6px;
+  color: var(--ti);
+}
+.modelReview a {
+  text-decoration: underline;
+}

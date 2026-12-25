@@ -1,3 +1,4 @@
+import { ModelReview } from "./ModelReview"
 import { MentorBody } from "./Mentor"
 import type { Movement } from "@/lib/model"
 import { useEffect, useRef, useState, type ReactNode } from "react"
@@ -417,6 +418,7 @@ export function Library({
             onChange={(e) => setQuery(e.target.value)}
           />
         </label>
+        {!choose && process.env.NEXT_PUBLIC_EQUIPMENT_REVIEW === "1" && <ModelReview />}
         <div className="filterFields">
           <select
             aria-label="Мышцы"

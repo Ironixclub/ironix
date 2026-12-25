@@ -1,3 +1,4 @@
+import { ModelReview } from "./ModelReview"
 import { useAssistant } from "./useAssistant"
 import { adviceSchema, questionSchema } from "@/lib/assistance"
 import { ArrowUp } from "lucide-react"
@@ -117,14 +118,17 @@ function Demonstration({ id }: { id: string }) {
         </div>
       )}
       {view === "Оборудование" ? (
-        <div className="demoGear">
-          {e.equipment.map((i) => (
-            <figure key={i}>
-              <Gear i={i} />
-              <figcaption>{gear[i]}</figcaption>
-            </figure>
-          ))}
-        </div>
+        <>
+          {process.env.NEXT_PUBLIC_EQUIPMENT_REVIEW === "1" && <ModelReview key={id} exerciseId={id} />}
+          <div className="demoGear">
+            {e.equipment.map((i) => (
+              <figure key={i}>
+                <Gear i={i} />
+                <figcaption>{gear[i]}</figcaption>
+              </figure>
+            ))}
+          </div>
+        </>
       ) : view === "Видео" && movie ? (
         <>
           <video

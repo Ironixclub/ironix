@@ -49,3 +49,6 @@ temp/
 Thumbs.db
 .idea/
 .vscode/
+
+# Internal review assets only
+/public/equipment-review/
