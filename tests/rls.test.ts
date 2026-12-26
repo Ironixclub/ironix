@@ -13,7 +13,7 @@ test("sync, coach, and auth/me routes refuse anonymous requests", async () => {
   assert.equal((await AUTH_ME_GET(new Request("http://localhost/api/auth/me", { method: "GET" }))).status, 401)
 })
 
-test("migrations 001..008 enforce RLS, username uniqueness, privacy scrubbing, AI cycles, measurement revisions, and delete_my_data", async () => {
+test("migrations 001..009 enforce RLS, service_role auth grants, username uniqueness, privacy scrubbing, AI cycles, measurement revisions, and delete_my_data", async () => {
   const db = new PGlite()
   const a = "00000000-0000-4000-8000-000000000001"
   const b = "00000000-0000-4000-8000-000000000002"
@@ -22,6 +22,7 @@ test("migrations 001..008 enforce RLS, username uniqueness, privacy scrubbing, A
     await db.exec(`
       create role authenticated;
       create role anon;
+      create role service_role bypassrls;
       create schema auth;
       create table auth.users(id uuid primary key);
       insert into auth.users values ('${a}'),('${b}'),('${c}');
@@ -37,6 +38,7 @@ test("migrations 001..008 enforce RLS, username uniqueness, privacy scrubbing, A
       "006_social_privacy_and_account.sql",
       "007_ai_coach_cycles.sql",
       "008_username_auth.sql",
+      "009_service_role_auth_grants.sql",
     ]) {
       await db.exec(await readFile(`supabase/migrations/${file}`, "utf-8"))
     }
@@ -178,8 +180,8 @@ test("migrations 001..008 enforce RLS, username uniqueness, privacy scrubbing, A
        values ('generate_initial_plan', 'idem-a-1', 'ok', 'deepseek-flash', 1200, 1400, 0.0011)`,
     )
 
-    // Server role seeds user_identities for A; verify case-insensitive uniqueness & authenticated cannot mutate
-    await db.exec("reset role")
+    // Server role (service_role) seeds user_identities & manages auth_rate_limits cleanly
+    await db.exec("set role service_role")
     await db.query(
       `insert into public.user_identities(user_id, username, username_normalized, auth_email)
        values ($1, 'Alice_Fit', 'alice_fit', 'u.0001@u.ironix.club')`,
@@ -193,6 +195,16 @@ test("migrations 001..008 enforce RLS, username uniqueness, privacy scrubbing, A
       ),
       /duplicate key|unique/,
     )
+    await db.query(
+      `insert into public.auth_rate_limits(bucket_key, attempts) values ('login:ip:testbucket', 1)`,
+    )
+    assert.equal((await db.query("select * from public.auth_rate_limits")).rows.length, 1)
+    await db.query("delete from public.auth_rate_limits where bucket_key = 'login:ip:testbucket'")
+    await db.query(
+      "update public.user_profiles set username = 'Alice_Fit', username_normalized = 'alice_fit' where user_id = $1",
+      [a],
+    )
+    await db.exec("reset role")
     await db.exec("set role authenticated")
     await db.exec(`set request.jwt.claim.sub = '${a}'`)
     assert.equal((await db.query("select * from public.user_identities")).rows.length, 1)

@@ -228,6 +228,7 @@ export async function registerUsernameAccount(
     .maybeSingle()
 
   if (checkErr) {
+    console.error("[ironix-auth] register lookup_failed", { code: checkErr.code ?? "unknown" })
     return {
       ok: false,
       status: 502,
@@ -258,6 +259,10 @@ export async function registerUsernameAccount(
   })
 
   if (createErr || !created.user) {
+    console.error("[ironix-auth] register auth_create_failed", {
+      code: createErr?.code ?? "unknown",
+      status: createErr?.status ?? 0,
+    })
     return {
       ok: false,
       status: 502,
@@ -286,6 +291,11 @@ export async function registerUsernameAccount(
     const isConflict =
       idInsertErr.code === "23505" ||
       String(idInsertErr.message || "").toLowerCase().includes("duplicate")
+    if (!isConflict) {
+      console.error("[ironix-auth] register identity_insert_failed", {
+        code: idInsertErr.code ?? "unknown",
+      })
+    }
     return isConflict
       ? {
           ok: false,
@@ -319,6 +329,11 @@ export async function registerUsernameAccount(
     const isProfileConflict =
       profileUpsertErr.code === "23505" ||
       String(profileUpsertErr.message || "").toLowerCase().includes("duplicate")
+    if (!isProfileConflict) {
+      console.error("[ironix-auth] register profile_init_failed", {
+        code: profileUpsertErr.code ?? "unknown",
+      })
+    }
     return isProfileConflict
       ? {
           ok: false,
@@ -341,6 +356,10 @@ export async function registerUsernameAccount(
   })
 
   if (signErr || !signed.session) {
+    console.error("[ironix-auth] register post_register_signin_failed", {
+      code: signErr?.code ?? "unknown",
+      status: signErr?.status ?? 0,
+    })
     return {
       ok: false,
       status: 502,
@@ -462,6 +481,7 @@ export async function loginUsernameAccount(
       .maybeSingle()
 
     if (idErr) {
+      console.error("[ironix-auth] login lookup_failed", { code: idErr.code ?? "unknown" })
       return {
         ok: false,
         status: 502,

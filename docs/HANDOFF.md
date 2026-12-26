@@ -1,5 +1,15 @@
 # IRONIX 2.0 · Titanium Glass
 
+## Исправление P0 `lookup_failed` (`502`) при регистрации/входе (26 декабря 2026)
+
+- **Точная причина после подключения переменных в Vercel (`7P6CTdBm8QFFTaeEtPj2d24fpkPp`):**
+  - В `edge_logs` и `postgres_logs` проекта `fecygcxywdflnvwmlcbs` запросы серверного клиента (`SUPABASE_SECRET_KEY`) падали с **`HTTP 403` / Postgres `42501 permission denied for table auth_rate_limits` и `permission denied for table user_identities`**, что возвращало клиенту **`HTTP 502` `lookup_failed`** («Не удалось проверить доступность никнейма. Попробуйте позже.»).
+  - У роли `service_role` в `fecygcxywdflnvwmlcbs` (`rolbypassrls = true`, `rolsuper = false`) были только права `REFERENCES, TRIGGER, TRUNCATE` (`Dxtm/postgres`) без `SELECT, INSERT, UPDATE, DELETE` на `user_identities`, `auth_rate_limits` и `user_profiles`.
+- **Миграция `009_service_role_auth_grants.sql` (применена в живой базе `fecygcxywdflnvwmlcbs`):**
+  - Выданы минимальные DML-права **только** для `service_role`: `SELECT, INSERT, UPDATE, DELETE` на `public.user_identities` и `public.auth_rate_limits`, `SELECT, INSERT, UPDATE` на `public.user_profiles`.
+  - Права `anon` (`0` прав) и `authenticated` (owner-only RLS, `SELECT` только своей строки в `user_identities`, `0` прав на `auth_rate_limits`) не менялись. Новых security-замечаний в `get_advisors` нет.
+- **Код и тесты:** в `lib/auth-server.ts` добавлено безопасное логирование кодов ошибок без PII/секретов (`[ironix-auth] ... { code }`). В `tests/rls.test.ts` добавлена проверка `009_service_role_auth_grants.sql` под ролью `service_role`.
+
 ## Исправление P0 авторизации по никнейму и паролю (26 декабря 2026)
 
 - **Причины инцидента на `www.ironix.club`:**
