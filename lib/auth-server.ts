@@ -69,7 +69,7 @@ export function extractClientIp(req: Request): string {
 
 export function createPublicAuthSupabase(): SupabaseClient | null {
   const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL
-  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
   if (!url || !key || !URL.canParse(url) || !/^https?:\/\//i.test(url)) return null
   return createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
@@ -178,7 +178,7 @@ export async function registerUsernameAccount(
   input: {
     username: string
     password: string
-    confirmPassword: string
+    confirmPassword?: string
     clientIp: string
   },
   deps?: AuthServiceDeps,
@@ -187,7 +187,10 @@ export async function registerUsernameAccount(
   if (!uCheck.ok) {
     return { ok: false, status: 400, code: uCheck.code, message: uCheck.message }
   }
-  const pCheck = validatePassword(input.password, input.confirmPassword)
+  const pCheck =
+    input.confirmPassword !== undefined
+      ? validatePassword(input.password, input.confirmPassword)
+      : validatePassword(input.password)
   if (!pCheck.ok) {
     return { ok: false, status: 400, code: pCheck.code, message: pCheck.message }
   }
@@ -206,7 +209,7 @@ export async function registerUsernameAccount(
 
   const nowMs = deps?.nowMs ?? Date.now()
   const ipBucket = `reg:ip:${hashBucketPart(input.clientIp)}`
-  const ipLimit = await consumeRateLimit(admin, ipBucket, 8, 15 * 60_000, 15 * 60_000, nowMs)
+  const ipLimit = await consumeRateLimit(admin, ipBucket, 12, 15 * 60_000, 15 * 60_000, nowMs)
   if (!ipLimit.allowed) {
     return {
       ok: false,
@@ -229,7 +232,7 @@ export async function registerUsernameAccount(
       ok: false,
       status: 502,
       code: "lookup_failed",
-      message: "Не удалось проверить доступность username. Попробуйте позже.",
+      message: "Не удалось проверить доступность никнейма. Попробуйте позже.",
     }
   }
   if (existingIdentity) {
@@ -237,7 +240,7 @@ export async function registerUsernameAccount(
       ok: false,
       status: 409,
       code: "username_taken",
-      message: "Этот username уже занят. Выберите другой.",
+      message: "Этот никнейм уже занят. Выберите другой.",
     }
   }
 
@@ -275,7 +278,11 @@ export async function registerUsernameAccount(
   })
 
   if (idInsertErr) {
-    await admin.auth.admin.deleteUser(userId).catch(() => {})
+    try {
+      await admin.auth.admin.deleteUser(userId)
+    } catch {
+      /* ignore rollback error */
+    }
     const isConflict =
       idInsertErr.code === "23505" ||
       String(idInsertErr.message || "").toLowerCase().includes("duplicate")
@@ -284,7 +291,7 @@ export async function registerUsernameAccount(
           ok: false,
           status: 409,
           code: "username_taken",
-          message: "Этот username уже занят. Выберите другой.",
+          message: "Этот никнейм уже занят. Выберите другой.",
         }
       : {
           ok: false,
@@ -295,7 +302,7 @@ export async function registerUsernameAccount(
   }
 
   // Mirror username on user_profiles so profile exports & sync know the username immediately
-  await admin.from("user_profiles").upsert(
+  const { error: profileUpsertErr } = await admin.from("user_profiles").upsert(
     {
       user_id: userId,
       username: uCheck.username,
@@ -303,6 +310,29 @@ export async function registerUsernameAccount(
     },
     { onConflict: "user_id" },
   )
+  if (profileUpsertErr) {
+    try {
+      await admin.auth.admin.deleteUser(userId)
+    } catch {
+      /* ignore rollback error */
+    }
+    const isProfileConflict =
+      profileUpsertErr.code === "23505" ||
+      String(profileUpsertErr.message || "").toLowerCase().includes("duplicate")
+    return isProfileConflict
+      ? {
+          ok: false,
+          status: 409,
+          code: "username_taken",
+          message: "Этот никнейм уже занят. Выберите другой.",
+        }
+      : {
+          ok: false,
+          status: 502,
+          code: "profile_init_failed",
+          message: "Не удалось инициализировать профиль. Попробуйте ещё раз.",
+        }
+  }
 
   // Sign in immediately with real Supabase Auth session
   const { data: signed, error: signErr } = await publicClient.auth.signInWithPassword({
@@ -315,7 +345,7 @@ export async function registerUsernameAccount(
       ok: false,
       status: 502,
       code: "post_register_signin_failed",
-      message: "Аккаунт создан, но не удалось открыть сессию. Попробуйте войти по вашему username и паролю.",
+      message: "Аккаунт создан, но не удалось открыть сессию. Попробуйте войти по вашему никнейму и паролю.",
     }
   }
 
@@ -352,7 +382,7 @@ export async function loginUsernameAccount(
       ok: false,
       status: 400,
       code: "credentials_required",
-      message: "Введите username и пароль.",
+      message: "Введите никнейм и пароль.",
     }
   }
   if (input.password.length > 128) {
@@ -360,7 +390,7 @@ export async function loginUsernameAccount(
       ok: false,
       status: 401,
       code: "invalid_credentials",
-      message: "Неверный логин или пароль.",
+      message: "Неверный никнейм или пароль.",
     }
   }
 
@@ -410,7 +440,7 @@ export async function loginUsernameAccount(
       ok: false,
       status: 401,
       code: "invalid_credentials",
-      message: "Неверный логин или пароль.",
+      message: "Неверный никнейм или пароль.",
     }
   }
 
@@ -446,7 +476,7 @@ export async function loginUsernameAccount(
         ok: false,
         status: 401,
         code: "invalid_credentials",
-        message: "Неверный логин или пароль.",
+        message: "Неверный никнейм или пароль.",
       }
     }
 
@@ -497,7 +527,7 @@ export async function loginUsernameAccount(
       ok: false,
       status: 401,
       code: "invalid_credentials",
-      message: "Неверный логин или пароль.",
+      message: "Неверный никнейм или пароль.",
     }
   }
 
@@ -516,6 +546,31 @@ export async function loginUsernameAccount(
       recoveryEmail =
         (idRow.recovery_email as string | null) ??
         (!isTechnicalAuthEmail(signed.user.email) ? (signed.user.email ?? null) : null)
+    }
+  }
+
+  // Defensively ensure user_profiles mirrors the authoritative username without overwriting existing data
+  if (resolvedUsername) {
+    try {
+      const { data: profRow } = await admin
+        .from("user_profiles")
+        .select("user_id, username_normalized")
+        .eq("user_id", signed.user.id)
+        .maybeSingle()
+      const norm = normalizeUsername(resolvedUsername)
+      if (!profRow) {
+        await admin.from("user_profiles").upsert(
+          { user_id: signed.user.id, username: resolvedUsername, username_normalized: norm },
+          { onConflict: "user_id" },
+        )
+      } else if (!profRow.username_normalized) {
+        await admin
+          .from("user_profiles")
+          .update({ username: resolvedUsername, username_normalized: norm })
+          .eq("user_id", signed.user.id)
+      }
+    } catch {
+      // Non-fatal mirror sync
     }
   }
 

@@ -51,8 +51,11 @@ function makeMockAuthClients() {
   >()
   const usersByEmail = new Map<string, { id: string; email: string; password: string }>()
   const deletedUserIds: string[] = []
-  let nextSeq = 1
   let forceIdentityConflictOnce = false
+  let forceProfileConflictOnce = false
+  let forceLookupErrorOnce = false
+  let pendingIdentityCheck = false
+  let nextSeq = 1
 
   const admin = {
     auth: {
@@ -86,6 +89,13 @@ function makeMockAuthClients() {
             eq(col: string, val: string) {
               return {
                 async maybeSingle() {
+                  if (table === "user_identities" && forceLookupErrorOnce) {
+                    forceLookupErrorOnce = false
+                    return { data: null, error: { message: "db_down" } }
+                  }
+                  if (table === "user_identities" && pendingIdentityCheck) {
+                    await new Promise((r) => setTimeout(r, 15))
+                  }
                   if (table === "user_identities") {
                     for (const row of identities.values()) {
                       if ((col === "username_normalized" && row.username_normalized === val) || (col === "user_id" && row.user_id === val)) {
@@ -121,6 +131,10 @@ function makeMockAuthClients() {
           return { error: null }
         },
         async upsert() {
+          if (table === "user_profiles" && forceProfileConflictOnce) {
+            forceProfileConflictOnce = false
+            return { error: { code: "23505", message: "duplicate key on username_normalized" } }
+          }
           return { error: null }
         },
         update() {
@@ -164,19 +178,35 @@ function makeMockAuthClients() {
     setForceConflictOnce: () => {
       forceIdentityConflictOnce = true
     },
+    setForceProfileConflictOnce: () => {
+      forceProfileConflictOnce = true
+    },
+    setForceLookupErrorOnce: () => {
+      forceLookupErrorOnce = true
+    },
+    setSlowIdentityLookup: (on: boolean) => {
+      pendingIdentityCheck = on
+    },
   }
 }
 
 test("register & login adapter enforces case-insensitive uniqueness, rollback on race, unified errors, and brute-force rate limits", async () => {
   clearMemoryRateLimitsForTest()
-  const { admin, publicClient, deletedUserIds, setForceConflictOnce } = makeMockAuthClients()
+  const {
+    admin,
+    publicClient,
+    deletedUserIds,
+    setForceConflictOnce,
+    setForceProfileConflictOnce,
+    setForceLookupErrorOnce,
+    setSlowIdentityLookup,
+  } = makeMockAuthClients()
 
-  // 1. Register new username account
+  // 1. Register new username account (2 fields only, without confirmPassword)
   const reg = await registerUsernameAccount(
     {
       username: "Alex_Runner",
       password: "StrongPassword123!",
-      confirmPassword: "StrongPassword123!",
       clientIp: "10.0.0.1",
     },
     { admin, publicClient },
@@ -275,4 +305,67 @@ test("register & login adapter enforces case-insensitive uniqueness, rollback on
     if (!res.ok) lastStatus = res.status
   }
   assert.equal(lastStatus, 429)
+
+  // 8. Missing admin key returns 503 auth_server_unconfigured (never fake-succeeds)
+  clearMemoryRateLimitsForTest()
+  const noAdmin = await registerUsernameAccount(
+    { username: "NoAdminUser", password: "StrongPassword123!", clientIp: "10.0.0.10" },
+    { admin: null, publicClient },
+  )
+  assert.equal(noAdmin.ok, false)
+  if (!noAdmin.ok) {
+    assert.equal(noAdmin.status, 503)
+    assert.equal(noAdmin.code, "auth_server_unconfigured")
+  }
+  const noAdminLogin = await loginUsernameAccount(
+    { identifier: "alex_runner", password: "StrongPassword123!", clientIp: "10.0.0.10" },
+    { admin: null, publicClient },
+  )
+  assert.equal(noAdminLogin.ok, false)
+  if (!noAdminLogin.ok) {
+    assert.equal(noAdminLogin.status, 503)
+    assert.equal(noAdminLogin.code, "auth_server_unconfigured")
+  }
+
+  // 9. DB lookup failure returns 502 (never fake-succeeds)
+  setForceLookupErrorOnce()
+  const lookupErr = await loginUsernameAccount(
+    { identifier: "alex_runner", password: "StrongPassword123!", clientIp: "10.0.0.11" },
+    { admin, publicClient },
+  )
+  assert.equal(lookupErr.ok, false)
+  if (!lookupErr.ok) assert.equal(lookupErr.status, 502)
+
+  // 10. user_profiles unique conflict rolls back auth user and returns 409
+  const beforeDeleted = deletedUserIds.length
+  setForceProfileConflictOnce()
+  const profConflict = await registerUsernameAccount(
+    { username: "ProfConflict", password: "StrongPassword123!", clientIp: "10.0.0.12" },
+    { admin, publicClient },
+  )
+  assert.equal(profConflict.ok, false)
+  if (!profConflict.ok) assert.equal(profConflict.status, 409)
+  assert.equal(deletedUserIds.length, beforeDeleted + 1)
+
+  // 11. Parallel concurrent registration for the same normalized username: 1 wins (201), 1 fails (409)
+  clearMemoryRateLimitsForTest()
+  const beforeRaceDeleted = deletedUserIds.length
+  setSlowIdentityLookup(true)
+  const [raceA, raceB] = await Promise.all([
+    registerUsernameAccount(
+      { username: "Parallel_One", password: "StrongPassword123!", clientIp: "10.0.0.20" },
+      { admin, publicClient },
+    ),
+    registerUsernameAccount(
+      { username: "PARALLEL_ONE", password: "OtherPassword123!", clientIp: "10.0.0.21" },
+      { admin, publicClient },
+    ),
+  ])
+  setSlowIdentityLookup(false)
+  const statuses = [raceA.status, raceB.status].sort((a, b) => a - b)
+  assert.deepEqual(statuses, [201, 409])
+  // Either the loser was rejected at pre-check (no auth user created) or rolled back on 23505
+  assert.ok(
+    deletedUserIds.length === beforeRaceDeleted || deletedUserIds.length === beforeRaceDeleted + 1,
+  )
 })

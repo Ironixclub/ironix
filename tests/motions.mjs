@@ -56,12 +56,8 @@ async function openExercise(title) {
 
 try {
   await page.goto(base)
-  await page.getByText(/Локальный режим · данные профиля/).waitFor()
-  await page.locator('[name="username"]').fill("motion_review")
-  const password = crypto.randomUUID()
-  await page.locator('[name="password"]').fill(password)
-  await page.locator('[name="confirmPassword"]').fill(password)
-  await click("Создать аккаунт")
+  await page.getByText(/Локальный режим/).waitFor()
+  await click("Попробовать без аккаунта")
   await click("Пропустить")
   await click("Отмена")
   await page.getByRole("button", { name: /Гайды упражнений/ }).click()

@@ -1,6 +1,6 @@
 import { empty, starter, mergeMeasurement, parseMeasurement } from "../lib/model"
 import { createWorkout, movement } from "../lib/training"
-import { target } from "../lib/program"
+import { calibration, calibrationStatus, target } from "../lib/program"
 import { validRecord } from "../lib/validation"
 import { test } from "node:test"
 import assert from "node:assert/strict"
@@ -350,4 +350,38 @@ test("update tracks draftDirty, draftCleared, planDirty, and dirtyRevision for c
   const g1 = update(s0, { ...s0, data: baseData, draft }, "guest")
   assert.equal(g1.dirtyRevision, undefined)
   assert.equal(hasPendingChanges(g1), false)
+})
+
+test("calibration part 1 completion unlocks part 2 without marking calibration fully complete", () => {
+  const today = "2026-12-26"
+  const profile = { ...starter(today), name: "Алексей", age: 28, height: 178, weight: 76, days: [0, 2, 4] }
+  const data0 = {
+    ...empty(),
+    settings: {
+      profile,
+      archive: [],
+      pauses: [],
+      needsCalibration: true,
+      calibrationMode: "dedicated" as const,
+    },
+  }
+  const st0 = calibrationStatus(data0, today)
+  assert.equal(st0.part1Done, false)
+  assert.equal(st0.nextPart, 1)
+  assert.equal(st0.readyForPlan, false)
+
+  const plan1 = calibration(profile, today, data0)
+  const cal1 = {
+    ...createWorkout(data0, today, plan1),
+    calibration: true,
+    calibrationPart: 1 as const,
+    end: Date.now(),
+  }
+  const data1 = { ...data0, history: [cal1] }
+  const st1 = calibrationStatus(data1, today)
+  assert.equal(st1.part1Done, true)
+  assert.equal(st1.part2Done, false)
+  assert.equal(st1.part2Required, true)
+  assert.equal(st1.nextPart, 2)
+  assert.equal(st1.readyForPlan, false)
 })

@@ -6,6 +6,8 @@ import {
   Check,
   Download,
   Dumbbell,
+  Eye,
+  EyeOff,
   House,
   LogIn,
   LogOut,
@@ -107,25 +109,71 @@ export function Tour({ onFinish }: { onFinish: () => void }) {
   )
 }
 
+function isLocalLoopbackHost() {
+  if (typeof window === "undefined") return false
+  const host = window.location.hostname
+  return host === "localhost" || host === "127.0.0.1" || host === "::1"
+}
+
 export function Auth({
   back,
-  onLocalAuth,
+  onGuestStart,
   initialMode = "signup",
   initialNotice = "",
   backLabel = "Назад",
 }: {
   back?: () => void
-  onLocalAuth?: (username: string) => void
+  onGuestStart?: () => void
   initialMode?: "signin" | "signup"
   initialNotice?: string
   backLabel?: string
 }) {
   const [signup, toggle] = useState(initialMode === "signup"),
     [busy, set] = useState(false),
+    [showPassword, setShowPassword] = useState(false),
     [message, show] = useState(initialNotice),
     [usernameError, setUsernameError] = useState(""),
-    [passwordError, setPasswordError] = useState(""),
-    [confirmError, setConfirmError] = useState("")
+    [passwordError, setPasswordError] = useState("")
+
+  // Never fake-authenticate when cloud backend is unconfigured.
+  if (!cloud) {
+    const localLoopback = isLocalLoopbackHost()
+    return (
+      <div className="welcomeEntry">
+        <section className="welcomeCard access">
+          <div className="stack" style={{ gap: 8 }}>
+            <img className="logo" src="/brand/ironix-logo.svg" alt="IRONIX" />
+            <h1>{localLoopback ? "Локальный режим" : "Облачная авторизация недоступна"}</h1>
+            <p>
+              {localLoopback
+                ? "Тренировки сохранятся только в этом браузере."
+                : "Сервер авторизации сейчас не настроен. Вход и регистрация временно отключены, чтобы исключить потерю данных и ложный вход."}
+            </p>
+          </div>
+          {localLoopback && onGuestStart ? (
+            <div className="stack" style={{ gap: 10 }}>
+              <button type="button" className="primary" onClick={onGuestStart}>
+                Попробовать без аккаунта
+              </button>
+              <small className="text-center">
+                При очистке данных браузера локальный прогресс будет удалён.
+              </small>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => {
+                if (typeof window !== "undefined") window.location.reload()
+              }}
+            >
+              Обновить страницу
+            </button>
+          )}
+        </section>
+      </div>
+    )
+  }
 
   return (
     <div className="welcomeEntry">
@@ -147,14 +195,13 @@ export function Auth({
           className="stack"
           onSubmit={async (e) => {
             e.preventDefault()
-            if (busy) return
+            if (busy || !cloud) return
+            const service = cloud
             const f = new FormData(e.currentTarget),
               rawUsername = String(f.get("username") ?? "").trim(),
-              password = String(f.get("password") ?? ""),
-              confirmPassword = String(f.get("confirmPassword") ?? "")
+              password = String(f.get("password") ?? "")
             setUsernameError("")
             setPasswordError("")
-            setConfirmError("")
             show("")
 
             let bad = false
@@ -168,13 +215,10 @@ export function Auth({
               if (!pCheck.ok) {
                 setPasswordError(pCheck.message)
                 bad = true
-              } else if (password !== confirmPassword) {
-                setConfirmError("Пароли не совпадают.")
-                bad = true
               }
             } else {
               if (!rawUsername) {
-                setUsernameError("Введите username.")
+                setUsernameError("Введите никнейм.")
                 bad = true
               }
               if (!password) {
@@ -184,17 +228,10 @@ export function Auth({
             }
             if (bad) return
 
-            if (!cloud) {
-              onLocalAuth?.(rawUsername)
-              return
-            }
-
             set(true)
             try {
               const endpoint = signup ? "/api/auth/register" : "/api/auth/login"
-              const payload = signup
-                ? { username: rawUsername, password, confirmPassword }
-                : { identifier: rawUsername, password }
+              const payload = { username: rawUsername, password }
               const res = await fetch(endpoint, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
@@ -206,9 +243,14 @@ export function Auth({
                 message?: string
                 session?: { access_token: string; refresh_token: string }
               }
-              if (!res.ok || !body.ok || !body.session) {
+              if (
+                !res.ok ||
+                !body.ok ||
+                !body.session?.access_token ||
+                !body.session?.refresh_token
+              ) {
                 if (body.error === "username_taken" || res.status === 409) {
-                  setUsernameError(body.message || "Этот username уже занят. Выберите другой.")
+                  setUsernameError(body.message || "Этот никнейм уже занят. Выберите другой.")
                 } else {
                   show(
                     body.message ||
@@ -218,11 +260,11 @@ export function Auth({
                 return
               }
 
-              const { error: sessErr } = await cloud.auth.setSession({
+              const { data: sessData, error: sessErr } = await service.auth.setSession({
                 access_token: body.session.access_token,
                 refresh_token: body.session.refresh_token,
               })
-              if (sessErr) {
+              if (sessErr || !sessData.session) {
                 show("Сессия получена, но не удалось войти в браузере. Попробуйте ещё раз.")
               }
             } catch {
@@ -243,7 +285,6 @@ export function Auth({
                   show("")
                   setUsernameError("")
                   setPasswordError("")
-                  setConfirmError("")
                   toggle(i === 0)
                 }}
               >
@@ -252,16 +293,17 @@ export function Auth({
             ))}
           </div>
           <div className="stack" style={{ gap: 4 }}>
-            <label>
-              Username
+            <label htmlFor="auth-username">
+              Никнейм
               <input
+                id="auth-username"
                 name="username"
                 type="text"
                 autoCapitalize="none"
                 autoCorrect="off"
                 spellCheck={false}
                 autoComplete="username"
-                placeholder={signup ? "например, alex_fit" : "Ваш username"}
+                placeholder={signup ? "например, alex_fit" : "Ваш никнейм"}
                 aria-invalid={!!usernameError}
               />
             </label>
@@ -275,41 +317,32 @@ export function Auth({
             )}
           </div>
           <div className="stack" style={{ gap: 4 }}>
-            <label>
-              Пароль
+            <label htmlFor="auth-password">Пароль</label>
+            <div className="passwordField">
               <input
-                type="password"
+                id="auth-password"
+                type={showPassword ? "text" : "password"}
                 name="password"
                 autoComplete={signup ? "new-password" : "current-password"}
                 placeholder={signup ? "Не менее 8 символов" : "Ваш пароль"}
                 aria-invalid={!!passwordError}
               />
-            </label>
+              <button
+                type="button"
+                className="passwordToggle"
+                aria-label={showPassword ? "Скрыть пароль" : "Показать пароль"}
+                aria-pressed={showPassword}
+                onClick={() => setShowPassword((v) => !v)}
+              >
+                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
+            </div>
             {passwordError && (
               <span className="fieldError" role="alert">
                 {passwordError}
               </span>
             )}
           </div>
-          {signup && (
-            <div className="stack" style={{ gap: 4 }}>
-              <label>
-                Подтвердите пароль
-                <input
-                  type="password"
-                  name="confirmPassword"
-                  autoComplete="new-password"
-                  placeholder="Повторите пароль"
-                  aria-invalid={!!confirmError}
-                />
-              </label>
-              {confirmError && (
-                <span className="fieldError" role="alert">
-                  {confirmError}
-                </span>
-              )}
-            </div>
-          )}
           {message && (
             <div className="alertBox" role="alert">
               <span>{message}</span>
@@ -320,14 +353,9 @@ export function Auth({
           </button>
           <small>
             {signup
-              ? "Без подтверждённого email восстановление забытого пароля недоступно — запомните пароль. Вы сможете добавить email для восстановления позже в профиле."
-              : "Восстановление забытого пароля доступно только для аккаунтов с подтверждённым email."}
+              ? "Сохраните пароль в менеджере паролей устройства. Вход выполняется только по никнейму и паролю."
+              : "Вход выполняется по вашему никнейму и паролю. Профиль, калибровка и история синхронизируются между устройствами."}
           </small>
-          {!cloud && (
-            <small className="text-center">
-              Локальный режим · данные профиля сохраняются в этом браузере.
-            </small>
-          )}
         </form>
       </section>
     </div>
@@ -419,10 +447,6 @@ export function ProfilePage({
   email,
   username,
   isAuthenticated = false,
-  hasVerifiedEmail = false,
-  recoveryEmail,
-  pendingEmail,
-  onAddRecoveryEmail,
   go,
   pause,
   logout,
@@ -444,10 +468,6 @@ export function ProfilePage({
   email: string
   username?: string | null
   isAuthenticated?: boolean
-  hasVerifiedEmail?: boolean
-  recoveryEmail?: string | null
-  pendingEmail?: string | null
-  onAddRecoveryEmail?: (email: string) => Promise<string | null>
   go: (s: Screen) => void
   pause: () => void
   logout: () => void
@@ -479,9 +499,6 @@ export function ProfilePage({
   const [field, input] = useState("")
   const [issue, warn] = useState("")
   const [confirmClear, setConfirmClear] = useState(false)
-  const [recoveryInput, setRecoveryInput] = useState("")
-  const [recoveryBusy, setRecoveryBusy] = useState(false)
-  const [recoveryMsg, setRecoveryMsg] = useState("")
   const signedIn = isAuthenticated || Boolean(email)
   const accountLabel = username ? "@" + username : email || "Локальное хранение на устройстве"
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -683,59 +700,6 @@ export function ProfilePage({
               : "Тренировки сохранятся только в этом браузере. При очистке данных сайта они будут удалены."}
           </small>
         </div>
-        {signedIn && cloud && (
-          <div className="noticeBox stack" style={{ gap: 6 }}>
-            <b>Восстановление пароля</b>
-            {hasVerifiedEmail && recoveryEmail ? (
-              <small>Подтверждённый email: {recoveryEmail}</small>
-            ) : pendingEmail ? (
-              <small>
-                Ожидает подтверждения: {pendingEmail}. Перейдите по ссылке из письма, чтобы включить
-                восстановление пароля.
-              </small>
-            ) : (
-              <>
-                <small>
-                  Без подтверждённого email восстановление забытого пароля недоступно. Вы можете
-                  привязать email сейчас или позже.
-                </small>
-                {onAddRecoveryEmail && (
-                  <details className="technique">
-                    <summary>Добавить email для восстановления</summary>
-                    <div className="stack" style={{ gap: 8, marginTop: 8 }}>
-                      <input
-                        type="email"
-                        aria-label="Email для восстановления"
-                        placeholder="you@example.com"
-                        value={recoveryInput}
-                        onChange={(e) => setRecoveryInput(e.target.value)}
-                      />
-                      <button
-                        type="button"
-                        className="secondary"
-                        disabled={recoveryBusy || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recoveryInput.trim())}
-                        onClick={async () => {
-                          setRecoveryBusy(true)
-                          setRecoveryMsg("")
-                          const err = await onAddRecoveryEmail(recoveryInput.trim())
-                          setRecoveryBusy(false)
-                          setRecoveryMsg(
-                            err ??
-                              "Ссылка для подтверждения отправлена на указанный email.",
-                          )
-                          if (!err) setRecoveryInput("")
-                        }}
-                      >
-                        {recoveryBusy ? "Отправляем…" : "Привязать email"}
-                      </button>
-                      {recoveryMsg && <small role="status">{recoveryMsg}</small>}
-                    </div>
-                  </details>
-                )}
-              </>
-            )}
-          </div>
-        )}
         {(p?.elbow || !!p?.regions?.length) && (
           <small>
             {[p.elbow ? "Локоть" : "", ...(p.regions ?? [])].filter(Boolean).join(", ")} · Старые
@@ -950,7 +914,7 @@ export function ProfilePage({
         <Modal title="Очистить данные на устройстве?" close={() => setConfirmClear(false)}>
           <p>
             Будут удалены локальный профиль, история, замеры и незавершённый черновик этого браузера
-            {email ? ". Данные, уже сохранённые в аккаунте, останутся в облаке." : "."}
+            {signedIn ? ". Данные, уже сохранённые в аккаунте, останутся в облаке." : "."}
           </p>
           <button
             className="primary"

@@ -5,7 +5,7 @@ import { noStoreHeaders } from "@/lib/server-supabase"
 const registerBodySchema = z.object({
   username: z.string().max(64),
   password: z.string().max(200),
-  confirmPassword: z.string().max(200),
+  confirmPassword: z.string().max(200).optional(),
 })
 
 export async function POST(req: Request) {

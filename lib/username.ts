@@ -60,7 +60,7 @@ export function validateUsername(
   const normalized = username.toLowerCase()
 
   if (!username) {
-    return { ok: false, code: "username_required", message: "Введите username." }
+    return { ok: false, code: "username_required", message: "Введите никнейм." }
   }
   if (username.includes("@") || /\s/.test(username)) {
     return {
@@ -73,7 +73,7 @@ export function validateUsername(
     return {
       ok: false,
       code: "username_length",
-      message: `Username должен содержать от ${USERNAME_MIN} до ${USERNAME_MAX} символов.`,
+      message: `Никнейм должен содержать от ${USERNAME_MIN} до ${USERNAME_MAX} символов.`,
     }
   }
   if (!USERNAME_PATTERN.test(username) || username.includes("..")) {
@@ -81,14 +81,14 @@ export function validateUsername(
       ok: false,
       code: "username_format",
       message:
-        "Username должен начинаться и заканчиваться буквой или цифрой (латиница, цифры, . _ -, без двойных точек).",
+        "Никнейм должен начинаться и заканчиваться буквой или цифрой (латиница, цифры, . _ -, без двойных точек).",
     }
   }
   if (RESERVED_USERNAMES.has(normalized)) {
     return {
       ok: false,
       code: "username_reserved",
-      message: "Этот username зарезервирован. Выберите другой.",
+      message: "Этот никнейм зарезервирован. Выберите другой.",
     }
   }
   return { ok: true, username, normalized }

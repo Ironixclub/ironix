@@ -27,7 +27,7 @@ export const noStoreHeaders = { "Cache-Control": "private, no-store" }
 
 export function createUserSupabase(authHeader: string): SupabaseClient | null {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
   if (!url || !key || !URL.canParse(url) || !/^https?:\/\//i.test(url)) return null
   return createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
@@ -36,12 +36,13 @@ export function createUserSupabase(authHeader: string): SupabaseClient | null {
 }
 
 /**
- * Server-only privileged client. Used strictly for deleting auth.users rows
+ * Server-only privileged client. Used strictly for username+password auth flows
+ * (createUser without sending email, username lookup) and deleting auth.users rows
  * after the user explicitly confirms account deletion and RLS delete_my_data() succeeds.
  */
 export function createAdminSupabase(): SupabaseClient | null {
   const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL
-  const secretKey = process.env.SUPABASE_SECRET_KEY
+  const secretKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY
   if (!url || !secretKey || !URL.canParse(url) || !/^https?:\/\//i.test(url)) return null
   return createClient(url, secretKey, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
@@ -778,6 +779,7 @@ export async function hydrateUserState(api: SupabaseClient, userId: string) {
     templatesRes,
     measurementsRes,
     completedWorkoutsRes,
+    completedCalibrationsRes,
     activeDraftRes,
     approvalsRes,
     mealsRes,
@@ -800,6 +802,11 @@ export async function hydrateUserState(api: SupabaseClient, userId: string) {
       .eq("user_id", userId)
       .eq("status", "completed")
       .order("started_at", { ascending: false }),
+    api
+      .from("calibrations")
+      .select("workout_payload")
+      .eq("user_id", userId)
+      .eq("status", "completed"),
     api
       .from("workouts")
       .select("raw_payload,updated_at")
@@ -840,6 +847,7 @@ export async function hydrateUserState(api: SupabaseClient, userId: string) {
     templatesRes.error ||
     measurementsRes.error ||
     completedWorkoutsRes.error ||
+    completedCalibrationsRes.error ||
     activeDraftRes.error ||
     approvalsRes.error ||
     mealsRes.error ||
@@ -907,6 +915,12 @@ export async function hydrateUserState(api: SupabaseClient, userId: string) {
   for (const row of completedWorkoutsRes.data ?? []) {
     const parsed = workoutSchema.safeParse(row.raw_payload)
     if (parsed.success) historyMap.set(parsed.data.id, parsed.data as Workout)
+  }
+  for (const row of completedCalibrationsRes.data ?? []) {
+    const parsed = workoutSchema.safeParse(row.workout_payload)
+    if (parsed.success && !historyMap.has(parsed.data.id)) {
+      historyMap.set(parsed.data.id, parsed.data as Workout)
+    }
   }
 
   for (const a of approvalsRes.data ?? []) {
@@ -996,8 +1010,8 @@ export async function syncUserBackend(api: SupabaseClient, userId: string, body:
     avoidMuscles = (existingProfile?.avoid_muscles as string[] | null) ?? []
   }
 
-  // 1. Profile, settings, setupDraft, and preferences
-  if (body.settings || body.preferences || body.setupDraft !== undefined || body.timezone) {
+  // 1. Profile, settings, setupDraft, and preferences (never upsert on read-only hydration)
+  if (body.settings || body.preferences || body.setupDraft !== undefined) {
     const profileRow = buildProfileRow(
       userId,
       body.settings,

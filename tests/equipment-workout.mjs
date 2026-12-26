@@ -31,7 +31,7 @@ async function begin() {
 try {
   await page.clock.install({ time: new Date("2026-12-18T12:00:00") })
   await page.goto(process.env.BASE_URL || "http://127.0.0.1:3030")
-  await page.getByText(/Локальный режим · данные профиля/).waitFor()
+  await page.getByText(/Локальный режим/).waitFor()
   await page.evaluate(() => {
     const snapshot = {
       data: {

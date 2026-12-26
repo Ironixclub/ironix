@@ -56,15 +56,9 @@ async function main() {
     await page1.waitForSelector('input[name="username"]', { timeout: 15000 })
     await page1.screenshot({ path: `${SCREENSHOT_DIR}/auth-username-register-mobile.png` })
 
-    // Verify duplicate/mismatch validation inline before submitting
+    // Register User 1 (strictly 2 fields: username + password)
     await page1.locator('input[name="username"]').fill(user1Name)
     await page1.locator('input[name="password"]').fill(pass1)
-    await page1.locator('input[name="confirmPassword"]').fill("MismatchPass123!")
-    await page1.locator('button[type="submit"]').click()
-    await page1.waitForSelector('text=Пароли не совпадают.', { timeout: 5000 })
-
-    // Fix confirmPassword and register real Supabase user
-    await page1.locator('input[name="confirmPassword"]').fill(pass1)
     await page1.locator('button[type="submit"]').click()
 
     // Should immediately sign in (either Tour or Setup appears)
@@ -100,17 +94,34 @@ async function main() {
     const user1Id = me1.id
     assert.ok(user1Id)
 
-    // 2. Duplicate username (different case) rejected with 409
+    // 2. Duplicate username (different case) + parallel race rejected with 409
     const dupRes = await fetch(`${BASE_URL}/api/auth/register`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         username: user1Name.toLowerCase(),
         password: pass2,
-        confirmPassword: pass2,
       }),
     })
     assert.equal(dupRes.status, 409, "Case-insensitive duplicate username must return 409")
+
+    const raceName = `IronixRace_${suffix}`
+    const [r1, r2] = await Promise.all([
+      fetch(`${BASE_URL}/api/auth/register`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: raceName, password: pass2 }),
+      }),
+      fetch(`${BASE_URL}/api/auth/register`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: raceName.toUpperCase(), password: pass2 }),
+      }),
+    ])
+    const raceStatuses = [r1.status, r2.status].sort((a, b) => a - b)
+    assert.deepEqual(raceStatuses, [201, 409], "Concurrent registration must allow only 1 account")
+    const winner = r1.status === 201 ? await r1.json() : await r2.json()
+    if (winner?.session?.access_token) createdTokens.push(winner.session.access_token)
 
     // 3. Wrong password rejected with 401
     const badLoginRes = await fetch(`${BASE_URL}/api/auth/login`, {

@@ -17,7 +17,7 @@ import {
 } from "./model"
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL,
-  key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+  key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
 export const cloud =
   url && key && URL.canParse(url) && /^https?:\/\//i.test(url) ? createClient(url, key) : null
 
@@ -80,7 +80,6 @@ export function parseEntries(map: EntryMap): Data {
 const storageKey = (id: string) => "ironix-v1:" + id
 const setupDraftKey = (id: string) => "ironix-v1:" + id + ":setup-draft"
 const GUEST_CHOICE_KEY = "ironix-v1:guest-choice"
-const LOCAL_ACCOUNT_KEY = "ironix-v1:local-account"
 const tourKey = (id: string) => "ironix-v1:" + id + ":tour-seen"
 
 const setupDraftSchema = z.object({
@@ -184,26 +183,6 @@ export function setGuestChoice(on: boolean) {
   }
 }
 
-export function readLocalAccount(): { email: string } | null {
-  try {
-    const raw = localStorage.getItem(LOCAL_ACCOUNT_KEY)
-    if (!raw) return null
-    const parsed = z.object({ email: z.string().email() }).safeParse(JSON.parse(raw))
-    return parsed.success ? parsed.data : null
-  } catch {
-    return null
-  }
-}
-
-export function saveLocalAccount(email: string) {
-  try {
-    localStorage.setItem(LOCAL_ACCOUNT_KEY, JSON.stringify({ email: email.trim().toLowerCase() }))
-    localStorage.setItem(GUEST_CHOICE_KEY, "1")
-  } catch {
-    /* ignore inaccessible storage */
-  }
-}
-
 export function readTourSeen(id: string): boolean {
   try {
     return localStorage.getItem(tourKey(id)) === "1"
@@ -229,7 +208,6 @@ export function clearDeviceCache(id: string) {
     localStorage.removeItem(tourKey(id))
     if (id === "guest") {
       localStorage.removeItem(GUEST_CHOICE_KEY)
-      localStorage.removeItem(LOCAL_ACCOUNT_KEY)
     }
   } catch {
     /* ignore inaccessible storage */
@@ -417,11 +395,12 @@ export async function sync(
       }
     : undefined
 
+  const shouldSendTimezone = pendingSet.has("settings") || Boolean(s.prefsDirty)
   const body = JSON.stringify({
     version: 2,
     owner: id,
     today,
-    timezone: tz,
+    ...(shouldSendTimezone ? { timezone: tz } : {}),
     ...(pendingSet.has("settings") && s.data.settings ? { settings: s.data.settings } : {}),
     ...(changedWorkouts.length ? { workouts: changedWorkouts } : {}),
     ...(s.draftCleared && !s.draft

@@ -28,13 +28,12 @@ import {
   hasGuestChoice,
   hasPendingChanges,
   read,
-  readLocalAccount,
   readSetupDraft,
   readTourSeen,
   save,
-  saveLocalAccount,
   saveSetupDraft,
   saveTourSeen,
+  setGuestChoice,
   sync,
   SyncError,
   update,
@@ -88,9 +87,6 @@ type Identity = {
   id: string
   email: string
   username?: string | null
-  hasVerifiedEmail?: boolean
-  recoveryEmail?: string | null
-  pendingEmail?: string | null
 }
 type BootState =
   | { kind: "booting" }
@@ -137,9 +133,8 @@ export function App({ account = false }: { account?: boolean }) {
     }
 
     const resolveUnauthenticated = () => {
-      const localAcc = readLocalAccount()
-      if (!cloud && (localAcc || hasGuestChoice())) {
-        setBoot({ kind: "session", user: { id: "guest", email: localAcc?.email ?? "" } })
+      if (!cloud && hasGuestChoice()) {
+        setBoot({ kind: "session", user: { id: "guest", email: "" } })
       } else {
         setBoot({
           kind: "auth",
@@ -158,9 +153,11 @@ export function App({ account = false }: { account?: boolean }) {
     }
 
     let active = true
+    let activeUserId: string | null = null
     const { data } = cloud.auth.onAuthStateChange((event, session) => {
       if (!active) return
       if (session) {
+        activeUserId = session.user.id
         const rawEmail = session.user.email ?? ""
         const realEmail = isTechnicalAuthEmail(rawEmail) ? "" : rawEmail
         const metaUsername =
@@ -173,11 +170,13 @@ export function App({ account = false }: { account?: boolean }) {
             id: session.user.id,
             email: realEmail,
             username: metaUsername,
-            hasVerifiedEmail: Boolean(realEmail && session.user.email_confirmed_at),
-            recoveryEmail: realEmail || null,
           },
         })
       } else if (event === "SIGNED_OUT") {
+        if (activeUserId && activeUserId !== "guest") {
+          clearDeviceCache(activeUserId)
+        }
+        activeUserId = null
         setBoot({ kind: "auth", mode: "signin", notice: "" })
       } else {
         resolveUnauthenticated()
@@ -204,9 +203,9 @@ export function App({ account = false }: { account?: boolean }) {
       <Auth
         initialMode={boot.mode}
         initialNotice={boot.notice}
-        onLocalAuth={(email) => {
-          saveLocalAccount(email)
-          setBoot({ kind: "session", user: { id: "guest", email } })
+        onGuestStart={() => {
+          setGuestChoice(true)
+          setBoot({ kind: "session", user: { id: "guest", email: "" } })
         }}
       />
     )
@@ -223,7 +222,7 @@ export function App({ account = false }: { account?: boolean }) {
 }
 
 function Session({
-  user: { id, email, username: initialUsername, hasVerifiedEmail: initialVerified, recoveryEmail: initialRecovery },
+  user: { id, email, username: initialUsername },
   account,
   onResetToAuth,
 }: {
@@ -234,14 +233,8 @@ function Session({
   const guest = id === "guest"
   const [accountMeta, setAccountMeta] = useState<{
     username: string | null
-    hasVerifiedEmail: boolean
-    recoveryEmail: string | null
-    pendingEmail: string | null
   }>({
     username: initialUsername ?? null,
-    hasVerifiedEmail: Boolean(initialVerified),
-    recoveryEmail: initialRecovery ?? null,
-    pendingEmail: null,
   })
   const [today, day] = useState(() => iso())
   const [store, render] = useState<Store>(() => {
@@ -300,15 +293,9 @@ function Session({
         if (!res.ok || controller.signal.aborted) return
         const body = (await res.json()) as {
           username?: string | null
-          hasVerifiedEmail?: boolean
-          recoveryEmail?: string | null
-          pendingEmail?: string | null
         }
         setAccountMeta({
           username: body.username ?? initialUsername ?? null,
-          hasVerifiedEmail: Boolean(body.hasVerifiedEmail),
-          recoveryEmail: body.recoveryEmail ?? null,
-          pendingEmail: body.pendingEmail ?? null,
         })
       })
       .catch(() => {})
@@ -487,6 +474,8 @@ function Session({
       setSyncState("syncing")
       setSyncError("")
       let shouldFlushAgain = false
+      const wasSyncedBefore = Boolean(current.current.synced)
+      const hydrated = { draft: null as ReturnType<typeof readSetupDraft> }
       try {
         const next = await sync(id, current.current, () => current.current, {
           calculationSource: syncSourceRef.current,
@@ -506,6 +495,7 @@ function Session({
             }
           },
           onHydrateSetupDraft: (remoteDraft) => {
+            hydrated.draft = remoteDraft
             const localDraft = readSetupDraft(id)
             if (remoteDraft) {
               if (!localDraft || remoteDraft.updatedAt >= localDraft.updatedAt) {
@@ -519,9 +509,17 @@ function Session({
         syncSourceRef.current = "algorithm"
         if (!stopped) {
           commit(next)
-          if (hasConfiguredPlan(next.data)) {
+          const hasServerProfileOrHistory =
+            hasConfiguredPlan(next.data) || next.data.history.length > 0
+          if (hasServerProfileOrHistory) {
             setShowTour(false)
             saveTourSeen(id)
+            if (!wasSyncedBefore) {
+              setScreen((cur) => (cur === "setup" ? "home" : cur))
+            }
+          } else if (!wasSyncedBefore && hydrated.draft?.open) {
+            setShowTour(false)
+            setScreen("setup")
           }
           const stillPending = hasPendingChanges(next)
           setSyncState(stillPending ? "pending" : "synced")
@@ -808,19 +806,6 @@ function Session({
     onResetToAuth()
   }
 
-  async function handleAddRecoveryEmail(newEmail: string): Promise<string | null> {
-    if (!cloud || guest) return "Недоступно в локальном режиме."
-    const { error } = await cloud.auth.updateUser(
-      { email: newEmail },
-      { emailRedirectTo: location.origin + "/account" },
-    )
-    if (error) {
-      return "Не удалось привязать email. Проверьте адрес или попробуйте позже."
-    }
-    setAccountMeta((prev) => ({ ...prev, pendingEmail: newEmail }))
-    return null
-  }
-
   async function handleExport() {
     if (!cloud || guest) return
     const {
@@ -1034,13 +1019,20 @@ function Session({
     }
   }
 
+  const pendingChanges = hasPendingChanges(store)
+  const effectiveSyncState: "local" | "syncing" | "synced" | "pending" | "error" = guest
+    ? "local"
+    : syncState === "synced" && (!store.synced || pendingChanges)
+      ? "pending"
+      : syncState
+
   const statusLabel = guest
     ? "На устройстве"
-    : syncState === "syncing"
+    : effectiveSyncState === "syncing"
       ? "Синхронизация…"
-      : syncState === "error"
+      : effectiveSyncState === "error"
         ? "Ошибка синхронизации" + (syncError ? " · " + syncError : "")
-        : syncState === "pending" || hasPendingChanges(store)
+        : effectiveSyncState === "pending"
           ? "На устройстве · ожидает синхронизации"
           : "Сохранено в аккаунте"
 
@@ -1127,8 +1119,8 @@ function Session({
         back={() => go("home")}
         backLabel="Назад"
         initialMode="signin"
-        onLocalAuth={(nextEmail) => {
-          saveLocalAccount(nextEmail)
+        onGuestStart={() => {
+          setGuestChoice(true)
           go("home")
         }}
       />
@@ -1228,7 +1220,7 @@ function Session({
               восстановления. Не очищайте хранилище сайта.
             </div>
           )}
-          {!guest && view !== "loading" && view !== "active" && syncState === "error" && (
+          {!guest && view !== "loading" && view !== "active" && effectiveSyncState === "error" && (
             <div className="syncBanner error" role="status">
               <span>{statusLabel}</span>
               <button className="link" onClick={retrySync}>
@@ -1237,7 +1229,7 @@ function Session({
               </button>
             </div>
           )}
-          {!guest && view !== "loading" && view !== "active" && syncState === "pending" && (
+          {!guest && view !== "loading" && view !== "active" && effectiveSyncState === "pending" && (
             <div className="syncBanner" role="status">
               <span>{statusLabel}</span>
               <button className="link" onClick={retrySync}>
@@ -1334,7 +1326,7 @@ function Session({
                 saveStations={saveStations}
                 finish={finish}
                 back={() => go("workouts")}
-                syncState={guest ? "local" : syncState}
+                syncState={effectiveSyncState}
                 retrySync={retrySync}
               />
             )}
@@ -1361,7 +1353,7 @@ function Session({
               <Report
                 {...props}
                 w={w}
-                syncState={guest ? "local" : syncState}
+                syncState={effectiveSyncState}
                 retrySync={retrySync}
                 openPlan={() => go("plan")}
                 correct={(updated) =>
@@ -1427,10 +1419,6 @@ function Session({
             email={email}
             username={accountMeta.username}
             isAuthenticated={!guest}
-            hasVerifiedEmail={accountMeta.hasVerifiedEmail}
-            recoveryEmail={accountMeta.recoveryEmail}
-            pendingEmail={accountMeta.pendingEmail}
-            onAddRecoveryEmail={handleAddRecoveryEmail}
             go={(target) => {
               setProfileOverlay(false)
               if (view === "setup" && target !== "setup") {
@@ -1442,7 +1430,7 @@ function Session({
             pause={pauseProgram}
             logout={logout}
             status={statusLabel}
-            syncState={syncState}
+            syncState={effectiveSyncState}
             lastSyncedAt={store.lastSyncedAt}
             activePlanVersion={store.activePlanVersion ?? data.settings?.planVersion}
             timezone={data.settings?.profile.timezone ?? localTimezone()}

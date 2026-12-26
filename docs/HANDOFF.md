@@ -1,5 +1,26 @@
 # IRONIX 2.0 · Titanium Glass
 
+## Исправление P0 авторизации по никнейму и паролю (26 декабря 2026)
+
+- **Причины инцидента на `www.ironix.club`:**
+  1. На production-проекте Vercel (`www.ironix.club`) отсутствовали переменные окружения Supabase (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`): клиентские чанки не содержали `fecygcxywdflnvwmlcbs`, `/api/sync` и `/api/auth/me` отвечали `503`, `/api/auth/login` — `503 auth_server_unconfigured`.
+  2. В `components/Account.tsx` при `cloud === null` форма регистрации/входа тихо вызывала локальный `onLocalAuth` без запросов к `/api/auth/register` и `/api/auth/login`. Любой занятый никнейм выглядел свободным, любой неверный пароль «пускал внутрь» в локальный `guest`-режим (`localStorage["ironix-v1:guest"]`), а после очистки Safari данные исчезали.
+- **Проверка живой базы `fecygcxywdflnvwmlcbs` и аккаунта `cernavation`:**
+  - Миграции `001`–`008` применены, на всех 26 таблицах `public` включён RLS (у `anon` 0 прав; `curl` к REST API подтверждает `HTTP 401 / 42501` по `user_identities`, `user_profiles`, `calibrations`, `calibration_entries`, `workouts`, `workout_sets`, `training_plans`, `athlete_records`, `auth_rate_limits`).
+  - В `auth.users` обнаружены только 3 синтетических тестовых аккаунта от 24 декабря (`test-athlete-a@ironix.club`, `test-athlete-b@ironix.club`, `test-delete-c@ironix.club`); в `public.user_identities` — 0 записей. Профиль `cernavation` / `Алексей` и его первая часть калибровки в Supabase не записывались из-за работы production без облачных переменных. Фиктивные аккаунты и результаты не создавались; на Mac в локальном Chrome/Downloads/PWA также нет данных `ironix.club` для `cernavation` (найдена только пустая локальная dev-запись `127.0.0.1:3000` от 19 декабря).
+- **Исправления в коде:**
+  - **Полное удаление тихого локального входа:** при `!cloud` на любом не-localhost домене (`www.ironix.club`, Preview) отображается честный экран «Облачная авторизация недоступна» без полей ввода и без входа в `guest`. На `localhost` / `127.0.0.1` без `.env.local` отображается явный экран «Локальный режим» с кнопкой «Попробовать без аккаунта».
+  - **Строго 2 поля (`Никнейм` + `Пароль`) без email:** убрано поле подтверждения пароля на регистрации, добавлен переключатель видимости пароля, сохранены атрибуты менеджеров паролей Safari/iOS (`autocomplete="username"`, `new-password`, `current-password`, `autoCapitalize="none"`, `autoCorrect="off"`). Из `ProfilePage` полностью удалён блок привязки/восстановления email.
+  - **Укрепление серверной авторизации и гидратации:** в `lib/auth-server.ts` добавлены единые сообщения `401` («Неверный никнейм или пароль.»), проверка и откат (`deleteUser`) при конфликте уникальности `user_profiles`, защита от отсутствующего ключа (`503`), резервная гидратация завершённых `calibrations` в `lib/server-supabase.ts`, отказ от перезаписи `timezone`/`user_profiles` при read-only синхронизации в `lib/storage.ts`, гарантированная очистка `localStorage` (`clearDeviceCache`) прямо в обработчике `SIGNED_OUT` до переключения на экран входа, честные статусы синхронизации (`effectiveSyncState`) и запрет повторного показа онбординга после загрузки серверного профиля.
+  - **Поддержка альтернативных имён ключей Supabase** (`NEXT_PUBLIC_SUPABASE_ANON_KEY` как запасной к `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SERVICE_ROLE_KEY` как запасной к `SUPABASE_SECRET_KEY`).
+- **Что необходимо сделать вручную в Vercel (`www.ironix.club`):**
+  - В текущей сессии Vercel CLI (`cernaloid-4490s-projects`) проект `ironix` (`www.ironix.club`) отсутствует. Добавьте в настройках Production Environment Variables проекта `www.ironix.club` и выполните **новую сборку (Redeploy)**:
+    - `NEXT_PUBLIC_SUPABASE_URL` (`https://fecygcxywdflnvwmlcbs.supabase.co`)
+    - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+    - `SUPABASE_SECRET_KEY` (строго без `NEXT_PUBLIC_`)
+  - После этого в локальный `.env.local` добавьте `SUPABASE_SECRET_KEY` для живого прогона `tests/username-auth-live-e2e.mjs`.
+- **Проверки:** `npm run check`, `npm run lint`, `npm test` (91/91 включая PGlite RLS `001`–`008` и конкурентную гонку регистрации), живой `anon` RLS-аудит (`HTTP 401` на 9 таблицах), `tests/motions.mjs` (21/21), `tests/cloud.mjs` (Chromium mobile + desktop: 2 поля без email, `409`, `401`, `503`, честная ошибка/повтор синхронизации, очистка кэша при выходе, восстановление профиля и Калибровки Часть 2 в чистом контексте, изоляция A/B и `403`). WebKit-бинарник Playwright на этом Mac не установлен (`npx playwright install`). Штатный `npm run test:ui` по-прежнему останавливается на старом несоответствии в `tests/setup-regression.mjs:24` (ожидание «Настроить план» сразу после входа без прохождения `<Tour>`).
+
 ## Анимации r002 в main (26 декабря 2026)
 
 - Ветка `feat/r002-motions-review` влита fast-forward в `main` и опубликована в `origin/main` после явного подтверждения владельцем всех трёх пунктов выпуска: лицензии Silver Sentinel (Meshy), прав перераспространения на гантели `D@v001` (`01-Hammer.blend`) и приёмки к публикации (снятие `ALEXEY_INTERNAL_ONLY` / `publication: HOLD`).

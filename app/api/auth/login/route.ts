@@ -12,7 +12,7 @@ export async function POST(req: Request) {
   const parsed = loginBodySchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
     return Response.json(
-      { error: "invalid_payload", message: "Введите username и пароль." },
+      { error: "invalid_payload", message: "Введите никнейм и пароль." },
       { status: 400, headers: noStoreHeaders },
     )
   }
