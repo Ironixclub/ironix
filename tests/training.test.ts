@@ -912,7 +912,29 @@ test("each motion has a local poster, video and original offline atlas", async (
   }
   assert.deepEqual(
     ready.sort(),
-    ["bench", "legs", "pulldown", "row", "dbbench", "curl", "lateral"].sort(),
+    [
+      "bench",
+      "legs",
+      "pulldown",
+      "row",
+      "dbbench",
+      "curl",
+      "lateral",
+      "wrist",
+      "incline-dumbbell-press",
+      "press",
+      "chest-supported-dumbbell-row",
+      "push",
+      "close",
+      "crunch",
+      "abduction",
+      "air",
+      "goblet",
+      "lunge",
+      "ext",
+      "seated-leg-curl",
+      "hip-abduction-machine",
+    ].sort(),
   )
 })
 

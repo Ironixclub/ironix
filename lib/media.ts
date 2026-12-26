@@ -44,7 +44,29 @@ export function resolveExerciseMedia(ex: { id: string; media?: ExerciseMedia }):
 }
 
 // Review refers to visual consistency of the rendering, not clinical or coaching approval.
-const rendered = new Set(["bench", "legs", "pulldown", "row", "dbbench", "curl", "lateral"])
+const rendered = new Set([
+  "bench",
+  "legs",
+  "pulldown",
+  "row",
+  "dbbench",
+  "curl",
+  "lateral",
+  "wrist",
+  "incline-dumbbell-press",
+  "press",
+  "chest-supported-dumbbell-row",
+  "push",
+  "close",
+  "crunch",
+  "abduction",
+  "air",
+  "goblet",
+  "lunge",
+  "ext",
+  "seated-leg-curl",
+  "hip-abduction-machine",
+])
 export function demonstration(ex: { id: string; name: string; media?: ExerciseMedia }): ResolvedMedia {
   const fallback = resolveExerciseMedia(ex)
   if (ex.media || !rendered.has(ex.id)) return fallback

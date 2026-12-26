@@ -213,16 +213,39 @@ try {
       curl: "Сгибание рук с гантелями",
       lateral: "Махи гантелями в стороны",
       dbbench: "Жим гантелей лёжа",
+      wrist: "Сгибание кистей с гантелями",
+      "incline-dumbbell-press": "Жим гантелей на наклонной скамье",
+      press: "Жим гантелей сидя",
+      "chest-supported-dumbbell-row": "Тяга гантелей с опорой грудью",
+      push: "Отжимания",
+      close: "Узкие отжимания с колен",
+      crunch: "Скручивания",
+      abduction: "Отведение ноги лёжа",
+      air: "Приседания",
+      goblet: "Кубковый присед",
+      lunge: "Выпады назад с гантелями",
+      ext: "Разгибание ног сидя",
+      "seated-leg-curl": "Сгибание ног сидя",
+      "hip-abduction-machine": "Разведение ног сидя",
     })) {
+      const exactTitle = new RegExp("^" + title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$")
       await page.getByLabel("Поиск", { exact: true }).fill(title)
-      await page.locator(".list .item").filter({ hasText: title }).first().click()
+      await page
+        .locator(".list .item")
+        .filter({ has: page.locator("b", { hasText: exactTitle }) })
+        .first()
+        .click()
       await click("Видео")
       const clip = page.locator("video")
       assert.equal(await clip.getAttribute("src"), "/motion/" + id + ".mp4")
-      await clip.evaluate(async (el) => {
+      assert.equal(await clip.getAttribute("poster"), "/motion/" + id + ".webp")
+      const videoWidth = await clip.evaluate(async (el) => {
         await el.play()
+        const width = el.videoWidth
         el.pause()
+        return width
       })
+      assert.ok(videoWidth > 0, id + " videoWidth")
       await click("Закрыть")
     }
   }
