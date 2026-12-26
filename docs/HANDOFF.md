@@ -1,12 +1,11 @@
 # IRONIX 2.0 · Titanium Glass
 
-## Ветка анимаций r002 · подготовка к ревью (26 декабря 2026)
+## Анимации r002 в main (26 декабря 2026)
 
-- Локальная ветка `feat/r002-motions-review` от `main` (`8f57c83`), **не опубликована в `origin/main`**.
+- Ветка `feat/r002-motions-review` влита fast-forward в `main` и опубликована в `origin/main` после явного подтверждения владельцем всех трёх пунктов выпуска: лицензии Silver Sentinel (Meshy), прав перераспространения на гантели `D@v001` (`01-Hammer.blend`) и приёмки к публикации (снятие `ALEXEY_INTERNAL_ONLY` / `publication: HOLD`).
 - В `public/motion/` интегрированы 17 роликов `r002` (H.264 `yuv420p`, `720×720`, 24 fps, без звука) с постерами WebP (`720×720`, `quality: 87`): заменены `curl`, `lateral`, `dbbench`; добавлены `wrist`, `incline-dumbbell-press`, `press`, `chest-supported-dumbbell-row`, `push`, `close`, `crunch`, `abduction`, `air`, `goblet`, `lunge` (8 с / 192 кадра), `ext`, `seated-leg-curl`, `hip-abduction-machine`. Прежние 4 ролика (`bench`, `legs`, `pulldown`, `row`) сохранены; всего в `lib/media.ts` 21 упражнение с видео.
 - Не включены: `hip-adduction-machine` (`catalog: false`, отсутствует в каталоге из 69 упражнений), эталоны `AN01` (`hammer`, `pulldown`) и партии `HOLD` (`AN14`–`AN16`). Исходный комплект `r002` и файлы `.blend` в репозиторий не входят. Кэш `public/sw.js` не менялся — видео загружаются по запросу.
-- Подробные уведомления об источниках (`Meshy`, `MHR Apache-2.0`, `vinish.dev CC BY 4.0`, гантели `D`) добавлены в [ART.md](ART.md).
-- Блокеры до слияния и пуша в `main`: визуальное ревью Иосифом (`REVIEW` → `APPROVED`), подтверждение лицензии Silver Sentinel в Meshy (Private или CC BY 4.0) для всех 17 роликов, подтверждение прав перераспространения на гантели `D@v001` для 9 роликов (`curl`, `lateral`, `wrist`, `dbbench`, `incline-dumbbell-press`, `press`, `chest-supported-dumbbell-row`, `goblet`, `lunge`), а также снятие статуса `ALEXEY_INTERNAL_ONLY` / `publication: HOLD`.
+- Подробные уведомления об источниках (`Meshy`, `MHR Apache-2.0`, `vinish.dev CC BY 4.0`, гантели `D`) сохранены в [ART.md](ART.md).
 - Проверки: `npm run check`, `npm run lint`, `npm test` (90/90), `npm run build` и `node tests/motions.mjs` (21/21 видео + постеры HTTP 200 + `720×720`/`800×640` + `0,5×` + fallback при ошибке сети + 320/390/1280 px без переполнения) — пройдено. Штатный `npm run test:ui` остановился на прежнем несоответствии в `tests/setup-regression.mjs:23` (ожидание удалённой кнопки «Попробовать без аккаунта», как указано ниже в разделе от 25 декабря).
 
 ## Внутренняя проверка 3D · 25 декабря 2026
